@@ -19,5 +19,5 @@ def preprocess_split(split: str, out_dir: str):
         torch.save({'ewh': ewh, 'label': label}, path)
 
 if __name__ == '__main__':
-    # preprocess_split('train', './preprocessed/train')
-    preprocess_split('test',  './preprocessed/test')
+    preprocess_split('train', './preprocessed/train')
+    # preprocess_split('test',  './preprocessed/test')

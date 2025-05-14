@@ -1,9 +1,7 @@
 #!/usr/bin/env python
 # coding: utf-8
 
-# In[ ]:
-
-
+import argparse
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -16,12 +14,8 @@ from PreprocessedSPCDataset import PreprocessedSPCDataset
 from tqdm import tqdm
 ctx = mp.get_context('spawn')
 
-
-# In[2]:
-
-
 # -------------------------
-# 1. 定义 U-Net + 分类头
+# 1. Define U-Net + Classifier Head
 # -------------------------
 class DoubleConv(nn.Module):
     def __init__(self, in_ch, out_ch):
@@ -50,12 +44,10 @@ class Down(nn.Module):
 class Up(nn.Module):
     def __init__(self, in_ch, out_ch):
         super().__init__()
-        # 反卷积上采样
         self.up = nn.ConvTranspose2d(in_ch, in_ch // 2, kernel_size=2, stride=2)
         self.conv = DoubleConv(in_ch, out_ch)
     def forward(self, x1, x2):
         x1 = self.up(x1)
-        # 若尺寸不匹配则进行中心裁剪
         diffY = x2.size()[2] - x1.size()[2]
         diffX = x2.size()[3] - x1.size()[3]
         x1 = F.pad(x1, [diffX // 2, diffX - diffX // 2,
@@ -66,7 +58,6 @@ class Up(nn.Module):
 class UNetClassifier(nn.Module):
     def __init__(self, n_classes=10, in_channels=1024, base_ch=32, spad_channels=8):
         super().__init__()
-        # 编码器
         self.inc = nn.Sequential(
             nn.Conv2d(in_channels, spad_channels, kernel_size=1),
             nn.BatchNorm2d(spad_channels),
@@ -76,14 +67,11 @@ class UNetClassifier(nn.Module):
         self.down1 = Down(base_ch, base_ch*2)
         self.down2 = Down(base_ch*2, base_ch*4)
         self.down3 = Down(base_ch*4, base_ch*8)
-        # 底部
         self.down4 = Down(base_ch*8, base_ch*16)
-        # 解码器
         self.up1 = Up(base_ch*16, base_ch*8)
         self.up2 = Up(base_ch*8, base_ch*4)
         self.up3 = Up(base_ch*4, base_ch*2)
         self.up4 = Up(base_ch*2, base_ch)
-        # 分类头：全局平均池 + 全连接
         self.global_pool = nn.AdaptiveAvgPool2d((1,1))
         self.classifier = nn.Linear(base_ch, n_classes)
 
@@ -97,15 +85,10 @@ class UNetClassifier(nn.Module):
         x = self.up2(x, x3)
         x = self.up3(x, x2)
         x = self.up4(x, x1)
-        # 分类
-        x = self.global_pool(x)      # (B, C, 1, 1)
-        x = torch.flatten(x, 1)      # (B, C)
-        logits = self.classifier(x)  # (B, n_classes)
+        x = self.global_pool(x)
+        x = torch.flatten(x, 1)
+        logits = self.classifier(x)
         return logits
-
-
-# In[3]:
-
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
@@ -130,14 +113,11 @@ def train_one_epoch(model, loader, criterion, optimizer, device, epoch=None, tot
         correct += preds.eq(labels).sum().item()
         total += labels.size(0)
 
-        # 更新进度条后缀：平均 loss，实时 acc
         avg_loss = running_loss / total
         acc = correct / total
         pbar.set_postfix(loss=f"{avg_loss:.4f}", acc=f"{acc:.4f}")
 
-    # 关闭进度条
     pbar.close()
-
     return running_loss/total, correct/total
 
 def evaluate(model, loader, criterion, device):
@@ -153,95 +133,93 @@ def evaluate(model, loader, criterion, device):
             preds = outputs.argmax(dim=1)
             correct += preds.eq(labels).sum().item()
             total += labels.size(0)
-
     return running_loss/total, correct/total
 
-
-# In[ ]:
-
+def parse_args():
+    parser = argparse.ArgumentParser(description='Train U-Net Classifier on SPAD data')
+    parser.add_argument('--epochs', type=int, default=100, help='Number of training epochs')
+    parser.add_argument('--batch_size', type=int, default=64, help='Batch size for training')
+    parser.add_argument('--lr', type=float, default=1e-3, help='Learning rate')
+    parser.add_argument('--spad_channels', type=int, default=8, help='Number of channels after initial 1x1 conv')
+    parser.add_argument('--base_ch', type=int, default=32, help='Base number of channels in U-Net')
+    parser.add_argument('--checkpoint_dir', type=str, default='./checkpoints', help='Directory to save checkpoints')
+    parser.add_argument('--data_dir', type=str, default='./preprocessed', help='Directory containing preprocessed data')
+    parser.add_argument('--save_every', type=int, default=10, help='Save checkpoint every N epochs')
+    parser.add_argument('--num_workers', type=int, default=4, help='Number of workers for data loading')
+    return parser.parse_args()
 
 def main():
-    epochs = 100
-    save_every = 10  # 每隔多少 epoch 保存一次
-    best_acc   = 0.0
-    model      = UNetClassifier(spad_channels=4).to(device)
-    criterion  = nn.CrossEntropyLoss()
-    optimizer  = optim.Adam(model.parameters(), lr=1e-3)
-    writer     = SummaryWriter(log_dir='runs/unet_mnist_ewhspc')
-
+    args = parse_args()
     
+    # Create checkpoint directory if it doesn't exist
+    import os
+    os.makedirs(args.checkpoint_dir, exist_ok=True)
+    
+    model = UNetClassifier(spad_channels=args.spad_channels, base_ch=args.base_ch).to(device)
+    criterion = nn.CrossEntropyLoss()
+    optimizer = optim.Adam(model.parameters(), lr=args.lr)
+    writer = SummaryWriter(log_dir=os.path.join(args.checkpoint_dir, 'logs'))
 
-    batch_size = 64
-
-    train_ds = PreprocessedSPCDataset('./preprocessed/train')
-    test_ds  = PreprocessedSPCDataset('./preprocessed/test')
+    train_ds = PreprocessedSPCDataset(os.path.join(args.data_dir, 'train'))
+    test_ds = PreprocessedSPCDataset(os.path.join(args.data_dir, 'test'))
 
     train_loader = DataLoader(train_ds,
-                          batch_size=batch_size,
+                          batch_size=args.batch_size,
                           shuffle=True,
-                          num_workers=8,
+                          num_workers=args.num_workers,
                           pin_memory=False,
                           multiprocessing_context=ctx)
-    test_loader  = DataLoader(test_ds,
-                          batch_size=batch_size,
+    test_loader = DataLoader(test_ds,
+                          batch_size=args.batch_size,
                           shuffle=False,
-                          num_workers=8,
+                          num_workers=args.num_workers,
                           pin_memory=False,
                           multiprocessing_context=ctx)
 
-    for epoch in range(1, epochs+1):
+    best_acc = 0.0
+    for epoch in range(1, args.epochs+1):
         train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device,
-                                                epoch=epoch, total_epochs=epochs)
-        test_loss,  test_acc  = evaluate(model, test_loader,  criterion, device)
+                                                epoch=epoch, total_epochs=args.epochs)
+        test_loss, test_acc = evaluate(model, test_loader, criterion, device)
 
-        # 打印
-        print(f'Epoch {epoch:2d}/{epochs}  '
+        print(f'Epoch {epoch:2d}/{args.epochs}  '
               f'Train Loss: {train_loss:.4f}, Acc: {train_acc:.4f}  |  '
               f'Test Loss:  {test_loss:.4f}, Acc: {test_acc:.4f}')
 
-        # TensorBoard 记录
         writer.add_scalar('Loss/Train', train_loss, epoch)
-        writer.add_scalar('Loss/Test',  test_loss,  epoch)
-        writer.add_scalar('Acc/Train',  train_acc,  epoch)
-        writer.add_scalar('Acc/Test',   test_acc,   epoch)
+        writer.add_scalar('Loss/Test', test_loss, epoch)
+        writer.add_scalar('Acc/Train', train_acc, epoch)
+        writer.add_scalar('Acc/Test', test_acc, epoch)
 
-        # 每隔 save_every 个 epoch 保存一次 checkpoint
-        if epoch % save_every == 0:
-            ckpt_path = f'spad_channel_4_checkpoint_epoch_{epoch}.pth'
+        if epoch % args.save_every == 0:
+            ckpt_path = os.path.join(args.checkpoint_dir, f'checkpoint_epoch_{epoch}.pth')
             torch.save({
                 'epoch': epoch,
                 'model_state': model.state_dict(),
                 'optimizer_state': optimizer.state_dict(),
                 'train_loss': train_loss,
                 'test_loss': test_loss,
-                'test_acc': test_acc
+                'test_acc': test_acc,
+                'args': vars(args)
             }, ckpt_path)
             print(f'>> Saved checkpoint: {ckpt_path}')
 
-        # 保存最高 test_acc 的 checkpoint
         if test_acc > best_acc:
             best_acc = test_acc
-            best_path = 'spad_channel_4_best_checkpoint.pth'
+            best_path = os.path.join(args.checkpoint_dir, 'best_checkpoint.pth')
             torch.save({
                 'epoch': epoch,
                 'model_state': model.state_dict(),
                 'optimizer_state': optimizer.state_dict(),
                 'train_loss': train_loss,
                 'test_loss': test_loss,
-                'test_acc': test_acc
+                'test_acc': test_acc,
+                'args': vars(args)
             }, best_path)
             print(f'>> New best model saved ({best_acc:.4f}) to {best_path}')
 
-    # 关闭 TensorBoard writer
     writer.close()
     print('Training complete.')
 
 if __name__ == '__main__':
     main()
-
-
-# In[ ]:
-
-
-
-
