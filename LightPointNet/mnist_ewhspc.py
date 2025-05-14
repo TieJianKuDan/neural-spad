@@ -12,83 +12,9 @@ import torch.multiprocessing as mp
 from torch.utils.tensorboard import SummaryWriter
 from PreprocessedSPCDataset import PreprocessedSPCDataset
 from tqdm import tqdm
+from UNet import UNetClassifier
 ctx = mp.get_context('spawn')
 
-# -------------------------
-# 1. Define U-Net + Classifier Head
-# -------------------------
-class DoubleConv(nn.Module):
-    def __init__(self, in_ch, out_ch):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1),
-            nn.BatchNorm2d(out_ch),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(out_ch, out_ch, kernel_size=3, padding=1),
-            nn.BatchNorm2d(out_ch),
-            nn.ReLU(inplace=True),
-        )
-    def forward(self, x):
-        return self.net(x)
-
-class Down(nn.Module):
-    def __init__(self, in_ch, out_ch):
-        super().__init__()
-        self.pool_conv = nn.Sequential(
-            nn.MaxPool2d(2),
-            DoubleConv(in_ch, out_ch)
-        )
-    def forward(self, x):
-        return self.pool_conv(x)
-
-class Up(nn.Module):
-    def __init__(self, in_ch, out_ch):
-        super().__init__()
-        self.up = nn.ConvTranspose2d(in_ch, in_ch // 2, kernel_size=2, stride=2)
-        self.conv = DoubleConv(in_ch, out_ch)
-    def forward(self, x1, x2):
-        x1 = self.up(x1)
-        diffY = x2.size()[2] - x1.size()[2]
-        diffX = x2.size()[3] - x1.size()[3]
-        x1 = F.pad(x1, [diffX // 2, diffX - diffX // 2,
-                        diffY // 2, diffY - diffY // 2])
-        x = torch.cat([x2, x1], dim=1)
-        return self.conv(x)
-
-class UNetClassifier(nn.Module):
-    def __init__(self, n_classes=10, in_channels=1024, base_ch=32, spad_channels=8):
-        super().__init__()
-        self.inc = nn.Sequential(
-            nn.Conv2d(in_channels, spad_channels, kernel_size=1),
-            nn.BatchNorm2d(spad_channels),
-            nn.ReLU(inplace=True),
-            DoubleConv(spad_channels, base_ch)
-        )
-        self.down1 = Down(base_ch, base_ch*2)
-        self.down2 = Down(base_ch*2, base_ch*4)
-        self.down3 = Down(base_ch*4, base_ch*8)
-        self.down4 = Down(base_ch*8, base_ch*16)
-        self.up1 = Up(base_ch*16, base_ch*8)
-        self.up2 = Up(base_ch*8, base_ch*4)
-        self.up3 = Up(base_ch*4, base_ch*2)
-        self.up4 = Up(base_ch*2, base_ch)
-        self.global_pool = nn.AdaptiveAvgPool2d((1,1))
-        self.classifier = nn.Linear(base_ch, n_classes)
-
-    def forward(self, x):
-        x1 = self.inc(x)
-        x2 = self.down1(x1)
-        x3 = self.down2(x2)
-        x4 = self.down3(x3)
-        x5 = self.down4(x4)
-        x = self.up1(x5, x4)
-        x = self.up2(x, x3)
-        x = self.up3(x, x2)
-        x = self.up4(x, x1)
-        x = self.global_pool(x)
-        x = torch.flatten(x, 1)
-        logits = self.classifier(x)
-        return logits
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
@@ -140,12 +66,18 @@ def parse_args():
     parser.add_argument('--epochs', type=int, default=100, help='Number of training epochs')
     parser.add_argument('--batch_size', type=int, default=64, help='Batch size for training')
     parser.add_argument('--lr', type=float, default=1e-3, help='Learning rate')
-    parser.add_argument('--spad_channels', type=int, default=8, help='Number of channels after initial 1x1 conv')
+    parser.add_argument('--spad_channels', type=int, default=8, help='Number of channels after initial operator')
     parser.add_argument('--base_ch', type=int, default=32, help='Base number of channels in U-Net')
     parser.add_argument('--checkpoint_dir', type=str, default='./checkpoints', help='Directory to save checkpoints')
     parser.add_argument('--data_dir', type=str, default='./preprocessed', help='Directory containing preprocessed data')
     parser.add_argument('--save_every', type=int, default=10, help='Save checkpoint every N epochs')
     parser.add_argument('--num_workers', type=int, default=4, help='Number of workers for data loading')
+    parser.add_argument('--mode', type=str, choices=['diff','conv3x3','conv1x1'],
+                        default='diff', help='Mode of initial operator')
+    parser.add_argument('--aggregation', type=str, choices=['max','sum'],
+                        default='max', help='Aggregation method for diff mode')
+    parser.add_argument('--combine', type=str, choices=['add','concat'],
+                        default='add', help='Combine method for diff mode')
     return parser.parse_args()
 
 def main():
@@ -155,7 +87,14 @@ def main():
     import os
     os.makedirs(args.checkpoint_dir, exist_ok=True)
     
-    model = UNetClassifier(spad_channels=args.spad_channels, base_ch=args.base_ch).to(device)
+    model = UNetClassifier(
+                        n_classes = 10,
+                        in_channels=1024,
+                        base_ch = args.base_ch,
+                        spad_channels=args.spad_channels,
+                        mode=args.mode,
+                        aggregation=args.aggregation,
+                        combine=args.combine).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.Adam(model.parameters(), lr=args.lr)
     writer = SummaryWriter(log_dir=os.path.join(args.checkpoint_dir, 'logs'))
