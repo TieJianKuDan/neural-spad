@@ -1,4 +1,4 @@
-from SPCSim.data_loaders.perpixel_loaders import PerPixelLoader
+ from SPCSim.data_loaders.perpixel_loaders import PerPixelLoader
 from SPCSim.data_loaders.transient_loaders import TransientGenerator
 from SPCSim.utils.plot_utils import plot_transient, plot_ewh, plot_edh
 import matplotlib.pyplot as plt
