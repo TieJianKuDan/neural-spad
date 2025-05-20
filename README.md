@@ -2,10 +2,10 @@
   <img width="250" src="images/logo.png">
 </p>
 
-# SPCSim: A Fast, Efficient, and Modular Single-Photon Camera Simulator 
+# SPCSim: A Fast, Efficient, and Modular Single-Photon Camera Simulator
 
-SPCSim (Single-Photon Camera Simulator) is a PyTorch-based library for simulating 3D imaging systems using single-photon cameras (SPCs). 
-The current version of SPCSim includes implementations of 3D SPCs used in direct time of flight (dToF) applications. 
+SPCSim (Single-Photon Camera Simulator) is a PyTorch-based library for simulating 3D imaging systems using single-photon cameras (SPCs).
+The current version of SPCSim includes implementations of 3D SPCs used in direct time of flight (dToF) applications.
 SPCSim enables users to design customized 3D imaging pipelines and simulate SPC measurements for different scene distances and illumination conditions.
 
 ### [Documentation Link](https://kaustubh-sadekar.github.io/SPCSimLib/)
@@ -75,5 +75,5 @@ pip install .
 This work was supported in part by NSF ECCS-2138471.
 
 <img src="https://upload.wikimedia.org/wikipedia/commons/1/11/NSF_Official_logo_Med_Res.png"
-     alt="NSF logo"
-     style="height: 150px; width: 150px"/>
+alt="NSF logo"
+style="height: 150px; width: 150px"/>

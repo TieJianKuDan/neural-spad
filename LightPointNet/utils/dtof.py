@@ -2,7 +2,7 @@
 import torch
 import math
 
-class BaseEWHSPC(nn.Module):
+class BaseEWHSPC():
     def __init__(self, N_pulses=5000, device="cuda", N_tbins=1024, N_ewhbins=32, seed=0):
         super().__init__()
         self.N_pulses = N_pulses
@@ -16,7 +16,7 @@ class BaseEWHSPC(nn.Module):
         if seed is not None:
             torch.manual_seed(seed)
             
-    def forward(self, phi_bar):
+    def histogram(self, phi_bar):
         # phi_bar: [B, N_tbins, H, W]
         B, _, H, W = phi_bar.shape
         

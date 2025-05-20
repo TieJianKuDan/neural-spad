@@ -1,0 +1,57 @@
+#!/usr/bin/env python
+# coding: utf-8
+
+import torch
+from tqdm import tqdm
+
+
+def train_one_epoch(model, loader, criterion, optimizer, device, spadEncoder, epoch=None, total_epochs=None):
+    model.train()
+    running_loss = 0.0
+    correct = total = 0
+
+    desc = f"Epoch {epoch}/{total_epochs}" if epoch and total_epochs else "Training"
+    pbar = tqdm(loader, desc=desc, leave=False)
+    
+    for inputs, groundTrues in pbar:
+        inputs, groundTrues = inputs.to(device), groundTrues.to(device)
+
+        spad_imgs = spadEncoder.encode(inputs)
+
+        optimizer.zero_grad()
+        outputs = model(spad_imgs)
+        loss = criterion(outputs, groundTrues)
+        loss.backward()
+        optimizer.step()
+
+        running_loss += loss.item() * inputs.size(0)
+        preds = outputs.argmax(dim=1)
+        correct += preds.eq(groundTrues).sum().item()
+        total += groundTrues.size(0)
+
+        avg_loss = running_loss / total
+        acc = correct / total
+        pbar.set_postfix(loss=f"{avg_loss:.4f}", acc=f"{acc:.4f}")
+
+    pbar.close()
+    return running_loss/total, correct/total
+
+def evaluate(model, loader, criterion, device, spadEncoder):
+    model.eval()
+    running_loss = 0.0
+    correct = total = 0
+    desc = "Testing"
+    pbar = tqdm(loader, desc=desc, leave=False)
+
+    with torch.no_grad():
+        for inputs, groundTrues in pbar:
+            inputs, groundTrues = inputs.to(device), groundTrues.to(device)
+            spad_imgs = spadEncoder.encode(inputs)
+
+            outputs = model(spad_imgs)
+            loss = criterion(outputs, groundTrues)
+            running_loss += loss.item() * inputs.size(0)
+            preds = outputs.argmax(dim=1)
+            correct += preds.eq(groundTrues).sum().item()
+            total += groundTrues.size(0)
+    return running_loss/total, correct/total

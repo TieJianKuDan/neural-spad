@@ -23,7 +23,7 @@ class TransientGenerator:
     self.smooth_sigma = FWHM / (2.355 * self.bin_size)
         
     # 预先生成时间坐标网格
-    self.x = torch.linspace(0, N_tbins-1, N_tbins, device=device).view(1, 1, 1, -1)
+    self.x = torch.linspace(0, N_tbins-1, N_tbins, device=device)
 
   def get_signal_attenuation(self, albedo, dist):
     r"""Method to calculate attenuation factor from albedo information and dist information.
@@ -58,12 +58,12 @@ class TransientGenerator:
     Returns:
         tr (torch.tensor): Tensor of time shifted laser pulse for each pixel based on the true distance
     """
-    mu = (gt_dist / self.dmax * self.N_tbins).float()
-        
+    mu = (gt_dist.squeeze(1) / self.dmax * self.N_tbins).float()
+
     # 广播计算高斯脉冲
-    pulse = torch.exp(-(self.x - mu)**2 / (2 * self.smooth_sigma**2))
+    pulse = torch.exp(-(self.x - mu.unsqueeze(-1))**2 / (2 * self.smooth_sigma**2))
     pulse = pulse / (self.smooth_sigma * np.sqrt(2 * np.pi))
-        
+    pulse = pulse.permute(0, 3, 1, 2)
     # 沿时间轴归一化 (dim=1)
     return pulse / pulse.sum(dim=1, keepdim=True)
 
@@ -72,9 +72,9 @@ class TransientGenerator:
     r"""Method to add noise and attenuation to ideal transient
 
     Args:
-        gt_dist (torch.tensor): Scene ground truth distance image of dimension (Nr, Nc)
-        albedo (torch.tensor): Scene albedo image of dimension (Nr, Nc)
-        intensity (torch.tensor): Scene intensity image of dimension (Nr, Nc)
+        gt_dist (torch.tensor): Scene ground truth distance image of dimension [B, 1, H ,W]
+        albedo (torch.tensor): Scene albedo image of dimension [B, 1, H, W]
+        intensity (torch.tensor): Scene intensity image of dimension [B, 1, H, W]
         alpha_sig (float): Average signal photons per laser cycle
         alpha_bkg (float): Average background photons per laser cycle (not per bin)
 
@@ -86,22 +86,23 @@ class TransientGenerator:
         r_t1 (torch.tensor): Time shifted attenuated laser pulse representing the photon density incident on the SPAD camera.
     """
 
-    assert (gt_dist.shape[0] == self.Nr) and (gt_dist.shape[0] == self.Nr), \
-      "Incorrect initialization of Nr and Nc for TransientGenerator \n must be %d, %d"%(gt_dist.shape[0], gt_dist.shape[1])
+    r_t = self.get_shifted_laser_pulse_mesh(gt_dist)
+    # print("r_t:", r_t.shape)
 
-    r_t = self.get_shifted_laser_pulse(gt_dist)
-        
-    # 信号衰减系数 [B, 1, H, W]
-    signal_attn = albedo / (gt_dist**2 + 1e-8)
-    norm_factor = signal_attn.mean(dim=(2,3), keepdim=True)
-    k_signal = (signal_attn * alpha_sig) / (norm_factor + 1e-8)
-        
-    # 背景衰减系数 [B, 1, H, W]
-    bkg_attn = intensity / (intensity.mean(dim=(2,3), keepdim=True) + 1e-8)
-    k_bkg = bkg_attn * alpha_bkg
-        
+    signal_attn = self.get_signal_attenuation(albedo/albedo.mean(dim=(2, 3), keepdim=True), gt_dist)
+    # print("signal_attn:", signal_attn.shape)
+
+    bkg_attn = (intensity / intensity.mean(dim=(2, 3), keepdim=True) + 1e-8)
+    # print("bkg_attn:", bkg_attn.shape)
+
+    k_signal = signal_attn * alpha_sig / signal_attn.mean(dim=(2, 3), keepdim=True)
+    # print("k_signal:", k_signal.shape)
+
+    k_bkg = bkg_attn * alpha_bkg / self.N_tbins  # [B, 1, H, W]
+    # print("k_bkg:", k_bkg.shape)
+
     # 组合信号和背景
-    r_t_signal = r_t * k_signal  # 自动广播 [B, N_tbins, H, W] * [B, 1, H, W]
-    r_t_bkg = (k_bkg / self.N_tbins).unsqueeze(1)  # [B, 1, H, W] -> [B, N_tbins, H, W]
-        
-    return torch.nan_to_num(r_t_signal + r_t_bkg, nan=0.0)
+    r_t_signal = r_t * k_signal  # 自动广播 [B, N_tbins, H, W] * [B, 1, H, W] = [B, N_tbins, H, W]
+    # print("r_t_signal:", r_t_signal.shape)
+
+    return torch.nan_to_num(r_t_signal + k_bkg, nan=0.0)
