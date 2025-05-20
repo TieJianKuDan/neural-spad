@@ -1,3 +1,4 @@
+task: depth
 train:
   epochs: 50
   batch_size: 4

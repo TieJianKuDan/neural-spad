@@ -58,6 +58,27 @@ def get_optimizer(model, config):
     else:
         raise ValueError(f"Unknown optimizer: {optimizer_type}")
 
+def get_task_handler(name):
+    if name == 'classification':
+        return ClassificationHandler()
+    elif name == 'depth':
+        return DepthEstimationHandler()
+    raise ValueError(f"Unknown task: {name}")
+
+class ClassificationHandler():
+    def compute_metrics(self, outputs, targets):
+        preds = outputs.argmax(dim=1)
+        acc = preds.eq(targets).sum().item()
+        return acc
+
+
+class DepthEstimationHandler():
+    def compute_metrics(self, outputs, targets):
+        rmse = torch.sqrt(((outputs - targets) ** 2).mean()).item()
+        return rmse
+
+
+
 # --------------------- 深度估计专用损失函数 ---------------------
 class BerHuLoss(nn.Module):
     """自适应L1/L2混合损失，适用于深度估计"""

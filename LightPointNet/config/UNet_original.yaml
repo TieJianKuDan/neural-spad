@@ -1,3 +1,4 @@
+task: classification
 train:
   epochs: 50
   batch_size: 64

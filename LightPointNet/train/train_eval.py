@@ -5,7 +5,7 @@ import torch
 from tqdm import tqdm
 
 
-def train_one_epoch(model, loader, criterion, optimizer, device, spadEncoder, epoch=None, total_epochs=None):
+def train_one_epoch(model, loader, criterion, optimizer, device, task_handler, spadEncoder, epoch=None, total_epochs=None):
     model.train()
     running_loss = 0.0
     correct = total = 0
@@ -25,18 +25,19 @@ def train_one_epoch(model, loader, criterion, optimizer, device, spadEncoder, ep
         optimizer.step()
 
         running_loss += loss.item() * inputs.size(0)
-        preds = outputs.argmax(dim=1)
-        correct += preds.eq(groundTrues).sum().item()
-        total += groundTrues.size(0)
+        metrics = task_handler.compute_metrics(outputs, groundTrues)
+        correct += metrics * inputs.size(0)
 
+        total += groundTrues.size(0)
         avg_loss = running_loss / total
         acc = correct / total
+
         pbar.set_postfix(loss=f"{avg_loss:.4f}", acc=f"{acc:.4f}")
 
     pbar.close()
     return running_loss/total, correct/total
 
-def evaluate(model, loader, criterion, device, spadEncoder):
+def evaluate(model, loader, criterion, device, task_handler, spadEncoder):
     model.eval()
     running_loss = 0.0
     correct = total = 0
@@ -52,8 +53,10 @@ def evaluate(model, loader, criterion, device, spadEncoder):
 
             outputs = model(inputs)
             loss = criterion(outputs, groundTrues)
+
             running_loss += loss.item() * inputs.size(0)
-            preds = outputs.argmax(dim=1)
-            correct += preds.eq(groundTrues).sum().item()
+            metrics = task_handler.compute_metrics(outputs, groundTrues)
+            correct += metrics
+
             total += groundTrues.size(0)
     return running_loss/total, correct/total

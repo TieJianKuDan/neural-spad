@@ -9,7 +9,7 @@ from utils import SpadEncoder, load_config
 
 from model import get_model, get_fine_tune_model
 from utils import get_dataloader
-from train import get_loss, get_optimizer
+from train import get_loss, get_optimizer, get_task_handler
 
 from torch.utils.tensorboard import SummaryWriter
 from train.train_eval import train_one_epoch, evaluate
@@ -106,14 +106,16 @@ def main():
     train_loader = get_dataloader(config, train=True)
     test_loader = get_dataloader(config, train=False)
 
+    task_handler = get_task_handler(config['task'])
+
     best_acc = 0.0
     epochs = config['train']['epochs']
     save_every = config['train']['save_every']
 
     for epoch in range(1, epochs + 1):
-        train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device, spad_encoder,
+        train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device, task_handler, spad_encoder,
                                                 epoch=epoch, total_epochs=epochs)
-        test_loss, test_acc = evaluate(model, test_loader, criterion, device, spad_encoder)
+        test_loss, test_acc = evaluate(model, test_loader, criterion, device, task_handler, spad_encoder)
 
         print(f'Epoch {epoch:2d}/{epochs}  '
               f'Train Loss: {train_loss:.4f}, Acc: {train_acc:.4f}  |  '
