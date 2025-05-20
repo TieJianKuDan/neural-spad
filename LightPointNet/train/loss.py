@@ -1,6 +1,7 @@
 import torch.nn as nn
 import torch
 import math
+import torch.optim as optim
 
 
 def get_loss(config):
@@ -37,6 +38,25 @@ def get_loss(config):
     else:
         raise ValueError(f"Unknown loss: {name}")
 
+
+def get_optimizer(model, config):
+    """返回仅优化requires_grad参数的优化器"""
+    trainable_params = [
+        param for param in model.parameters()
+        if param.requires_grad
+    ]
+
+    optimizer_type = config['optimizer'].lower()
+    lr = config['lr']
+
+    if optimizer_type == "adam":
+        return optim.Adam(trainable_params, lr=lr)
+    elif optimizer_type == "sgd":
+        return optim.SGD(trainable_params, lr=lr, momentum=0.9)
+    elif optimizer_type == "rmsprop":
+        return optim.RMSprop(trainable_params, lr=lr)
+    else:
+        raise ValueError(f"Unknown optimizer: {optimizer_type}")
 
 # --------------------- 深度估计专用损失函数 ---------------------
 class BerHuLoss(nn.Module):

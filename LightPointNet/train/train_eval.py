@@ -16,10 +16,11 @@ def train_one_epoch(model, loader, criterion, optimizer, device, spadEncoder, ep
     for inputs, groundTrues in pbar:
         inputs, groundTrues = inputs.to(device), groundTrues.to(device)
 
-        spad_imgs = spadEncoder.encode(inputs)
+        if spadEncoder is not None:
+            inputs = spadEncoder.encode(inputs)
 
         optimizer.zero_grad()
-        outputs = model(spad_imgs)
+        outputs = model(inputs)
         loss = criterion(outputs, groundTrues)
         loss.backward()
         optimizer.step()
@@ -46,9 +47,11 @@ def evaluate(model, loader, criterion, device, spadEncoder):
     with torch.no_grad():
         for inputs, groundTrues in pbar:
             inputs, groundTrues = inputs.to(device), groundTrues.to(device)
-            spad_imgs = spadEncoder.encode(inputs)
 
-            outputs = model(spad_imgs)
+            if spadEncoder is not None:
+                inputs = spadEncoder.encode(inputs)
+
+            outputs = model(inputs)
             loss = criterion(outputs, groundTrues)
             running_loss += loss.item() * inputs.size(0)
             preds = outputs.argmax(dim=1)

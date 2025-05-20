@@ -5,6 +5,7 @@ train:
   log_dir: checkpoints/UNet_SPAD_MNIST
   save_every: 4
   num_workers: 4
+  optimizer: adam  # adam, sgd, rmsprop
   loss:
     name: cross_entropy   # cross_entropy, l1, berhu, scale_invariant, gradient_loss
     params:
@@ -37,6 +38,7 @@ fine_tune:
 
 # parameter for spcsim
 spcsim:
+  enable: true
   N_tbins: 1024     # 总Bin数量
   tmax: 20          # 扫描的最长时间 ns
   FWHM: 0.317925    # 半波峰宽度

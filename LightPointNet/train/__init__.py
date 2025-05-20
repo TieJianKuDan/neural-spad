@@ -1,3 +1,3 @@
-from .loss import get_loss
+from .loss import get_loss, get_optimizer
 
-__all__ = ['get_loss']
+__all__ = ['get_loss', 'get_optimizer']

@@ -1,0 +1,39 @@
+train:
+  epochs: 50
+  batch_size: 64
+  lr: 0.001
+  log_dir: checkpoints/UNet_ORIGINAL
+  save_every: 10
+  num_workers: 4
+  optimizer: adam  # adam, sgd, rmsprop
+  loss:
+    name: cross_entropy   # cross_entropy, l1, berhu, scale_invariant, gradient_loss
+    params:
+      threshold: 0.15
+
+data:
+  name: mnist   # mnist, sun, nyuv2, tum, ntu
+  data_dir: data
+
+# parameter for model
+model:
+  name: unet_classifier
+  params:
+    n_classes: 10
+    in_channels: 1
+    base_ch: 32
+
+# parameter for spcsim
+spcsim:
+  enable: false
+  N_tbins: 1024     # 总Bin数量
+  tmax: 20          # 扫描的最长时间 ns
+  FWHM: 0.317925    # 半波峰宽度
+  N_pulses: 5000    # 扫描次数
+  N_ewhbins: 1024     # N_tbins平均分成的（更大的）等宽bin数量
+  seed_val: 43      # 随机种子
+  alpha_sig: 0.1    # signal alpha，有效信号强度，越高越强
+  alpha_bkg: 0.9    # background alpha，背景信号强度，越高越强
+
+
+
