@@ -23,7 +23,8 @@ class SpadEncoder():
         # 输入形状:
         # gt_dist: [B, 1, H, W]
         # albedo: [B, 1, H, W]
-        assert gt_dist.max() < self.tmax * 0.15
+        assert gt_dist.max() < self.tmax * 0.15, f"gt_dist.max() = {gt_dist.max().item()}, threshold = {self.tmax * 0.15}"
+        assert gt_dist.ndim == 4, f"Expected gt_dist shape [B, 1, H, W], got {gt_dist.shape}"
 
         # 生成瞬态响应 [B, N_tbins, H, W]
         albedo = torch.ones_like(gt_dist)

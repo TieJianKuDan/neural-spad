@@ -1,6 +1,6 @@
 from .UNet_spad import UNet_SPAD
 from .UNet_base import UNetClassifier
-from .diffconv import build_neighbor_operator
+from .Diff_base import DiffDepth
 import torch
 
 def get_model(model_cfg, pretrain=True):
@@ -13,6 +13,8 @@ def get_model(model_cfg, pretrain=True):
 
     if name == "unet_classifier":
         model = UNetClassifier(**model_cfg['params'])
+    elif name == "diffdepth":
+        model = DiffDepth(**model_cfg['params'])
     else:
         raise ValueError(f"Unknown model: {name}")
 

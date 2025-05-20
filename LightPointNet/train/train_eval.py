@@ -15,7 +15,6 @@ def train_one_epoch(model, loader, criterion, optimizer, device, spadEncoder, ep
     
     for inputs, groundTrues in pbar:
         inputs, groundTrues = inputs.to(device), groundTrues.to(device)
-
         if spadEncoder is not None:
             inputs = spadEncoder.encode(inputs)
 

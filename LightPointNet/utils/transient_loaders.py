@@ -85,7 +85,6 @@ class TransientGenerator:
     Returns:
         r_t1 (torch.tensor): Time shifted attenuated laser pulse representing the photon density incident on the SPAD camera.
     """
-
     r_t = self.get_shifted_laser_pulse_mesh(gt_dist)
     # print("r_t:", r_t.shape)
 

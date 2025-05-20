@@ -20,7 +20,7 @@ def get_dataloader(config, train=True):
             transform=transform
         )
     elif name == "sund":
-        prefix = "Train" if train else "Test"
+        prefix = "train" if train else "test"
         dataset = DepthDataset(data_dir=data_cfg['data_dir'], prefix=prefix)
     else:
         raise ValueError(f"Unknown dataset: {name}")

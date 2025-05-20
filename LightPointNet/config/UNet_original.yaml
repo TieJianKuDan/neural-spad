@@ -12,7 +12,7 @@ train:
       threshold: 0.15
 
 data:
-  name: mnist   # mnist, sun, nyuv2, tum, ntu
+  name: mnist   # mnist, sund, nyuv2, tum, ntu
   data_dir: data
 
 # parameter for model

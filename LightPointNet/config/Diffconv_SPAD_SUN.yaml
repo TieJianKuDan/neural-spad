@@ -1,0 +1,42 @@
+train:
+  epochs: 50
+  batch_size: 4
+  lr: 0.001
+  log_dir: checkpoints/Diffconv_SPAD_SUN
+  save_every: 10
+  num_workers: 4
+  optimizer: adam  # adam, sgd, rmsprop
+  loss:
+    name: l1   # cross_entropy, l1, berhu, scale_invariant, gradient_loss
+    params: {}
+
+data:
+  name: sund   # mnist, sund, nyuv2, tum, ntu
+  data_dir: data/SUNRGBD/Depth
+
+# parameter for model
+model:
+  name: diffdepth
+  params:
+    spad_in_channels: 1024 # spcsim编码通道数
+    spad_out_channels: 8 # 神经网络特征提取通道数，若使用concat则为spad_out_channels * 2
+    base_ch: 32
+    fc_mid_ch: 16
+    mode: diff        # SPAD特征提取方式 diff/conv3x3/conv1x1
+    aggregation: max  # 聚合函数为max/sum
+    combine: add      # 特征拼接函数为 add/concat
+
+# parameter for spcsim
+spcsim:
+  enable: true
+  N_tbins: 1024     # 总Bin数量
+  tmax: 500          # 扫描的最长时间 ns
+  FWHM: 0.317925    # 半波峰宽度
+  N_pulses: 5000    # 扫描次数
+  N_ewhbins: 1024     # N_tbins平均分成的（更大的）等宽bin数量
+  seed_val: 43      # 随机种子
+  alpha_sig: 0.1    # signal alpha，有效信号强度，越高越强
+  alpha_bkg: 0.9    # background alpha，背景信号强度，越高越强
+
+
+
