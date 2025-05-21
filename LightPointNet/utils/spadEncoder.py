@@ -15,6 +15,7 @@ class SpadEncoder():
         self.seed_val = parameters['seed_val']
         self.alpha_sig = parameters['alpha_sig']
         self.alpha_bkg = parameters['alpha_bkg']
+        self.topCountNormal = self.N_pulses * self.alpha_sig
 
         self.tr_gen = TransientGenerator(N_tbins=parameters['N_tbins'], tmax=parameters['tmax'], FWHM=parameters['FWHM'])
         self.spc = BaseEWHSPC(parameters['N_pulses'], device, parameters['N_tbins'], parameters['N_ewhbins'], seed=parameters['seed_val'])
@@ -39,5 +40,5 @@ class SpadEncoder():
         mask = sum_ewh > self.N_pulses
         ewh = torch.where(mask, ewh * (self.N_pulses / sum_ewh), ewh)
         
-        return ewh.float() / self.N_pulses
+        return ewh.float() / self.topCountNormal
 

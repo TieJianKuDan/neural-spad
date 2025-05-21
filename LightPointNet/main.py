@@ -14,30 +14,15 @@ from train import get_loss, get_optimizer, get_task_handler
 from torch.utils.tensorboard import SummaryWriter
 from train.train_eval import train_one_epoch, evaluate
 
-
-def setup_parallel():
-    # 检查CUDA是否可用
-    if not torch.cuda.is_available():
-        return "cpu", None
-
-    # 获取可用的GPU数量
-    num_gpus = torch.cuda.device_count()
-
-    # 根据GPU数量设置环境变量
-    if num_gpus > 1:
-        os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(str(i) for i in range(num_gpus))
-
-    return "cuda", num_gpus
-
-
-# 设置设备
-device, num_gpus = setup_parallel()
+device = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Train U-Net Classifier on SPAD data')
     parser.add_argument('--config', type=str, required=True, help='Path to config YAML file')
     parser.add_argument('--fine_tune', type=int, default=0, help='Fine tune (1) or train (0) model')
+    parser.add_argument('--eval_only', action='store_true', help='Only run evaluation without training')
+
     return parser.parse_args()
 
 
@@ -85,28 +70,26 @@ def main():
         base_config = config['model']
         model = get_model(base_config, pretrain=False).to(device)
 
-    # 根据GPU数量决定是否使用DataParallel
-    if num_gpus and num_gpus > 1:
-        print(f"使用 {num_gpus} 个GPU进行训练")
-        model = torch.nn.DataParallel(model)
-        model = model.to("cuda")
-    elif num_gpus == 1:
-        print("使用单个GPU进行训练")
-        model = model.to("cuda")
-    else:
-        print("使用CPU进行训练")
-        model = model.to("cpu")
-
+    spad_encoder = SpadEncoder(config['spcsim'], device) if config['spcsim']['enable'] else None
+    task_handler = get_task_handler(config['task'])
+    test_loader = get_dataloader(config, train=False)
     criterion = get_loss(config['train'])
+
+    # ========== eval only ==========
+    if args.eval_only:
+        print(">> Running evaluation only...")
+        ckpt_path = config['eval']['checkpoint']
+        assert os.path.isfile(ckpt_path), f"Checkpoint {ckpt_path} not found"
+        checkpoint = torch.load(ckpt_path, map_location="cuda")
+        model.load_state_dict(checkpoint['model_state'])
+        test_loss, test_acc = evaluate(model, test_loader, criterion, device, task_handler, spad_encoder)
+        print(f'>> Eval Result - Loss: {test_loss:.4f}, Acc: {test_acc:.4f}')
+        return
+
+    # ========== training loop ==========
     optimizer = get_optimizer(model, config['train'])
     writer = SummaryWriter(log_dir=os.path.join(log_dir, 'logs'))
-
-    spad_encoder = SpadEncoder(config['spcsim'], device) if config['spcsim']['enable'] else None
-
     train_loader = get_dataloader(config, train=True)
-    test_loader = get_dataloader(config, train=False)
-
-    task_handler = get_task_handler(config['task'])
 
     best_acc = 0.0
     epochs = config['train']['epochs']

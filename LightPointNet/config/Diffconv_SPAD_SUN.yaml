@@ -11,6 +11,9 @@ train:
     name: l1   # cross_entropy, l1, berhu, scale_invariant, gradient_loss
     params: {}
 
+eval:
+  checkpoint: checkpoints/Diffconv_SPAD_SUN/2025-05-20-17_36/best_checkpoint.pth
+
 data:
   name: sund   # mnist, sund, nyuv2, tum, ntu
   data_dir: data/SUNRGBD/Depth

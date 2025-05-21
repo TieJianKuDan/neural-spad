@@ -74,9 +74,9 @@ class ClassificationHandler():
 
 class DepthEstimationHandler():
     def compute_metrics(self, outputs, targets):
-        rmse = torch.sqrt(((outputs - targets) ** 2).mean()).item()
-        return rmse
-
+        per_image_mse = torch.mean((outputs - targets) ** 2, dim=[1, 2, 3])
+        per_image_rmse = torch.sqrt(per_image_mse)
+        return per_image_rmse.sum().item()
 
 
 # --------------------- 深度估计专用损失函数 ---------------------

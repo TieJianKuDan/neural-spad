@@ -1,5 +1,6 @@
 import torch
 import numpy as np
+import math
 
 class TransientGenerator:
   def __init__(self, N_tbins = 1024, tmax = 20, FWHM=0.317925, device="cuda"):
@@ -17,11 +18,11 @@ class TransientGenerator:
     self.N_tbins = N_tbins
     self.device = device
     self.dmax = 3e8 * tmax * 1e-9 / 2
-    self.bin_size = tmax / N_tbins
+    self.bin_size = tmax*1.0 / N_tbins
     self.tmax = tmax
     self.FWHM = FWHM
     self.smooth_sigma = FWHM / (2.355 * self.bin_size)
-        
+    self.pi2 = math.sqrt(2 * np.pi)
     # 预先生成时间坐标网格
     self.x = torch.linspace(0, N_tbins-1, N_tbins, device=device)
 
@@ -35,8 +36,7 @@ class TransientGenerator:
     Returns:
         signal_attn (torch.tensor) : Attenuated signal
     """
-
-    return albedo / (dist**2 + 1e-8)
+    return torch.where(dist > 0, albedo / (dist ** 2), torch.zeros_like(dist))
 
   def gt_shift_idx(self, gt_dist):
     r"""Method to compute the peak location in bins unit for given scene distance
@@ -58,11 +58,11 @@ class TransientGenerator:
     Returns:
         tr (torch.tensor): Tensor of time shifted laser pulse for each pixel based on the true distance
     """
-    mu = (gt_dist.squeeze(1) / self.dmax * self.N_tbins).float()
+    mu = (gt_dist.squeeze(1) / self.dmax * self.N_tbins).long()
 
     # 广播计算高斯脉冲
     pulse = torch.exp(-(self.x - mu.unsqueeze(-1))**2 / (2 * self.smooth_sigma**2))
-    pulse = pulse / (self.smooth_sigma * np.sqrt(2 * np.pi))
+    pulse = pulse / (self.smooth_sigma * self.pi2)
     pulse = pulse.permute(0, 3, 1, 2)
     # 沿时间轴归一化 (dim=1)
     return pulse / pulse.sum(dim=1, keepdim=True)
@@ -91,7 +91,7 @@ class TransientGenerator:
     signal_attn = self.get_signal_attenuation(albedo/albedo.mean(dim=(2, 3), keepdim=True), gt_dist)
     # print("signal_attn:", signal_attn.shape)
 
-    bkg_attn = (intensity / intensity.mean(dim=(2, 3), keepdim=True) + 1e-8)
+    bkg_attn = (intensity / intensity.mean(dim=(2, 3), keepdim=True))
     # print("bkg_attn:", bkg_attn.shape)
 
     k_signal = signal_attn * alpha_sig / signal_attn.mean(dim=(2, 3), keepdim=True)
