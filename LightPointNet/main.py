@@ -9,7 +9,7 @@ from utils import SpadEncoder, load_config
 
 from model import get_model, get_fine_tune_model
 from utils import get_dataloader
-from train import get_loss, get_optimizer, get_task_handler, get_acc_selector
+from train import get_loss, get_optimizer, get_task_handler, get_acc_selector, EarlyStopping
 
 from torch.utils.tensorboard import SummaryWriter
 from train.train_eval import train_one_epoch, evaluate
@@ -95,6 +95,14 @@ def main():
     save_every = config['train']['save_every']
     best_model_selector, best_acc = get_acc_selector(config['task'])
 
+    early_stopping = None
+    if 'earlystop' in config.get('train', {}):
+        earlystop_cfg = config['train']['earlystop']
+        early_stopping = EarlyStopping(
+            patience=earlystop_cfg.get('patience', 5),
+            min_delta=earlystop_cfg.get('min_delta', 1e-4)
+        )
+
     for epoch in range(1, epochs + 1):
         train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device, task_handler, spad_encoder,
                                                 epoch=epoch, total_epochs=epochs)
@@ -120,6 +128,11 @@ def main():
             torch.save({'epoch': epoch, 'model_state': model.state_dict()}, best_path)
             print(f'>> New best model saved ({best_acc:.4f}) to {best_path}')
 
+        if early_stopping is not None:
+            early_stopping(test_acc)
+            if early_stopping.early_stop:
+                print(f"Early stopping at epoch {epoch}")
+                break
     writer.close()
     print('Training complete.')
 
