@@ -5,6 +5,7 @@ from PIL import Image
 from torch.utils.data import Dataset
 import torchvision.transforms.functional as TF
 
+
 class DepthDataset(Dataset):
     def __init__(self, data_dir, prefix, file_extension=".png", target_size=(120, 160)):
         # 从data_dir中获得所有文件名前缀为prefix的文件列表，存在datalist中
@@ -38,10 +39,21 @@ class DepthDataset(Dataset):
     def _load_depth(self, path):
         """加载深度图并处理（支持PNG/EXR/NPY格式）"""
         if path.endswith('.png'):
-            # 读取16位PNG深度图（常见于SUN RGB-D/NYU Depth）
+            # 读取16位PNG图像
             depth_pil = Image.open(path)
-            depth = np.array(depth_pil, dtype=np.float32) / 1000.0  # 毫米转米
+            depth_vis = np.array(depth_pil, dtype=np.uint16)
+
+            # 模仿 MATLAB 的位移和位或操作
+            depth_shifted_right = np.right_shift(depth_vis, 3)
+            depth_shifted_left = np.left_shift(depth_vis, 13)  # 16 - 3 = 13
+            depth_inpaint = np.bitwise_or(depth_shifted_right, depth_shifted_left)
+
+            # 转换为 float32，单位从 mm 转为 m
+            depth_inpaint = depth_inpaint.astype(np.float32) / 1000.0
+
+            # 大于 8 米的设为 8
+            depth_inpaint[depth_inpaint > 8.0] = 8.0
         else:
             raise ValueError(f"Unsupported file format: {path}")
 
-        return depth
+        return depth_inpaint
