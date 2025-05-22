@@ -16,7 +16,10 @@ class DiffDepth(nn.Module):
     ):
         super().__init__()
         # 构造邻域算子，得到 inc_out_ch
-        inc_out_ch = spad_out_channels if combine=='add' else spad_out_channels*2
+        if mode == 'diff' and combine == 'concat':
+            inc_out_ch = spad_out_channels*2
+        else:
+            inc_out_ch = spad_out_channels
         self.inc = nn.Sequential(
             build_neighbor_operator(
                 mode,

@@ -1,0 +1,37 @@
+task: depth
+train:
+  epochs: 80
+  batch_size: 4
+  lr: 0.001
+  log_dir: checkpoints/Diffconv_SPAD_SUN_dconv_sum_add_16
+  save_every: 10
+  num_workers: 4
+  optimizer: adam
+  loss:
+    name: l1
+    params: {}
+eval:
+  checkpoint: checkpoints/Diffconv_SPAD_SUN/2025-05-20-17_36/best_checkpoint.pth
+data:
+  name: sund
+  data_dir: data/SUNRGBD/Depth
+model:
+  name: diffdepth
+  params:
+    spad_in_channels: 1024
+    spad_out_channels: 16
+    base_ch: 32
+    fc_mid_ch: 16
+    mode: diff
+    aggregation: sum
+    combine: add
+spcsim:
+  enable: true
+  N_tbins: 1024
+  tmax: 500
+  FWHM: 0.317925
+  N_pulses: 5000
+  N_ewhbins: 1024
+  seed_val: 43
+  alpha_sig: 0.1
+  alpha_bkg: 0.9
