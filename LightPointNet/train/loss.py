@@ -79,6 +79,23 @@ class DepthEstimationHandler():
         return per_image_rmse.sum().item()
 
 
+def get_acc_selector(task):
+    """
+    根据任务名称返回一个选择函数，该函数用于比较两个指标，返回是否应该更新最优模型。
+
+    Args:
+        task (str): 任务名称，如 'depth', 'classification', 'segmentation' 等
+
+    Returns:
+        selector_fn(best_value, current_value): bool，True 表示 current 更好，更新 best
+    """
+    if task in ['depth']:  # 越小越好
+        return lambda best, current: current < best
+    elif task in ['classification', 'segmentation']:  # 越大越好
+        return lambda best, current: current > best
+    else:
+        raise ValueError(f"Unsupported task type: {task}")
+
 # --------------------- 深度估计专用损失函数 ---------------------
 class BerHuLoss(nn.Module):
     """自适应L1/L2混合损失，适用于深度估计"""

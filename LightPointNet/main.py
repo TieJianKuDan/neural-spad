@@ -9,7 +9,7 @@ from utils import SpadEncoder, load_config
 
 from model import get_model, get_fine_tune_model
 from utils import get_dataloader
-from train import get_loss, get_optimizer, get_task_handler
+from train import get_loss, get_optimizer, get_task_handler, get_acc_selector
 
 from torch.utils.tensorboard import SummaryWriter
 from train.train_eval import train_one_epoch, evaluate
@@ -94,6 +94,7 @@ def main():
     best_acc = 0.0
     epochs = config['train']['epochs']
     save_every = config['train']['save_every']
+    best_model_selector = get_acc_selector(config['task'])
 
     for epoch in range(1, epochs + 1):
         train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device, task_handler, spad_encoder,
@@ -114,7 +115,7 @@ def main():
             torch.save({'epoch': epoch, 'model_state': model.state_dict()}, ckpt_path)
             print(f'>> Saved checkpoint: {ckpt_path}')
 
-        if test_acc > best_acc:
+        if best_model_selector(best_acc, test_acc):
             best_acc = test_acc
             best_path = os.path.join(log_dir, 'best_checkpoint.pth')
             torch.save({'epoch': epoch, 'model_state': model.state_dict()}, best_path)
