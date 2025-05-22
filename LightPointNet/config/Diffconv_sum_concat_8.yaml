@@ -1,6 +1,6 @@
 task: depth
 train:
-  epochs: 80
+  epochs: 200
   batch_size: 4
   lr: 0.001
   log_dir: checkpoints/Diffconv_SPAD_SUN_dconv_sum_cat_8
