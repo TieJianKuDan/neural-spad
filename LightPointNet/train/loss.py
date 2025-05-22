@@ -17,23 +17,29 @@ def get_loss(config):
     name = loss_cfg['name']
     params = loss_cfg.get('params', {})
 
+    def mask_loss_wrapper(loss_fn):
+        def wrapped(pred, target):
+            valid_mask = (target > 0).detach()  # 屏蔽无效像素
+            return loss_fn(pred[valid_mask], target[valid_mask])
+        return wrapped
+
     if name == "cross_entropy":
         return nn.CrossEntropyLoss()
     elif name == "l1":
         # 深度估计 - L1损失
-        return nn.L1Loss(**params)
+        return mask_loss_wrapper(nn.L1Loss(**params))
 
     elif name == "berhu":
         # 深度估计 - BerHu损失（L1+L2自适应）
-        return BerHuLoss(**params)
+        return mask_loss_wrapper(BerHuLoss(**params))
 
     elif name == "scale_invariant":
         # 深度估计 - 尺度不变损失
-        return ScaleInvariantLoss(**params)
+        return mask_loss_wrapper(ScaleInvariantLoss(**params))
 
     elif name == "gradient_loss":
         # 深度估计 - 梯度一致性损失
-        return GradientLoss(**params)
+        return mask_loss_wrapper(GradientLoss(**params))
 
     else:
         raise ValueError(f"Unknown loss: {name}")
@@ -74,8 +80,15 @@ class ClassificationHandler():
 
 class DepthEstimationHandler():
     def compute_metrics(self, outputs, targets):
-        per_image_mse = torch.mean((outputs - targets) ** 2, dim=[1, 2, 3])
+        valid_mask = (targets > 0)
+        num_valid = valid_mask.sum(dim=[1, 2, 3])  # 每张图的有效像素数
+
+        mse = ((outputs - targets) ** 2)
+        mse = mse * valid_mask  # 只计算有效区域
+
+        per_image_mse = mse.sum(dim=[1, 2, 3]) / num_valid
         per_image_rmse = torch.sqrt(per_image_mse)
+        
         return per_image_rmse.sum().item()
 
 

@@ -5,6 +5,7 @@ from PIL import Image
 from torch.utils.data import Dataset
 import torchvision.transforms.functional as TF
 
+
 class DepthDataset(Dataset):
     def __init__(self, data_dir, prefix, file_extension=".png", target_size=(120, 160)):
         # 从data_dir中获得所有文件名前缀为prefix的文件列表，存在datalist中
@@ -55,4 +56,4 @@ class DepthDataset(Dataset):
         else:
             raise ValueError(f"Unsupported file format: {path}")
 
-        return depth
+        return depth_inpaint
