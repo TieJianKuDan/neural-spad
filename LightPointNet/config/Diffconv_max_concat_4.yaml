@@ -1,6 +1,6 @@
 task: depth
 train:
-  epochs: 200
+  epochs: 150
   batch_size: 4
   lr: 0.001
   log_dir: checkpoints/Diffconv_SPAD_SUN_dconv_max_cat_4
@@ -28,7 +28,7 @@ model:
 spcsim:
   enable: true
   N_tbins: 1024
-  tmax: 500
+  tmax: 80
   FWHM: 0.317925
   N_pulses: 5000
   N_ewhbins: 1024

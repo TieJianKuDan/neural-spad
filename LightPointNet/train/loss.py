@@ -103,9 +103,9 @@ def get_acc_selector(task):
         selector_fn(best_value, current_value): bool，True 表示 current 更好，更新 best
     """
     if task in ['depth']:  # 越小越好
-        return lambda best, current: current < best
+        return (lambda best, current: current < best, float('inf'))
     elif task in ['classification', 'segmentation']:  # 越大越好
-        return lambda best, current: current > best
+        return (lambda best, current: current > best, float('-inf'))
     else:
         raise ValueError(f"Unsupported task type: {task}")
 

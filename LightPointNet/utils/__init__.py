@@ -26,9 +26,11 @@ def get_dataloader(config, train=True):
         raise ValueError(f"Unknown dataset: {name}")
     return DataLoader(
         dataset,
-        batch_size=config['train']['batch_size'],
+        batch_size=8, #config['train']['batch_size'],
         shuffle=train,
-        num_workers=config['train']['num_workers'])
+        pin_memory = True,
+        num_workers=8 #config['train']['num_workers']
+        )
 
 
 __all__ = ['SpadEncoder', 'load_config', 'get_dataloader']

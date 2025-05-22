@@ -91,10 +91,9 @@ def main():
     writer = SummaryWriter(log_dir=os.path.join(log_dir, 'logs'))
     train_loader = get_dataloader(config, train=True)
 
-    best_acc = 0.0
     epochs = config['train']['epochs']
     save_every = config['train']['save_every']
-    best_model_selector = get_acc_selector(config['task'])
+    best_model_selector, best_acc = get_acc_selector(config['task'])
 
     for epoch in range(1, epochs + 1):
         train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device, task_handler, spad_encoder,
