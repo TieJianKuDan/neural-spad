@@ -7,6 +7,9 @@ train:
   save_every: 10
   num_workers: 4
   optimizer: adam
+  earlystop:
+    patience: 20
+    min_delta: 0.001
   loss:
     name: l1
     params: {}

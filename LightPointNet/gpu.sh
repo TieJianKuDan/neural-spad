@@ -18,21 +18,15 @@ wait_for_gpu() {
 wait_for_gpu 0
 
 
-python main.py --config config/Diffconv_sum_concat_8.yaml
-python main.py --config config/conv1x1_8.yaml
+# python main.py --config config/conv1x1_8.yaml
 python main.py --config config/Diffconv_sum_concat_16.yaml
-python main.py --config config/conv1x1_16.yaml
+# python main.py --config config/conv1x1_16.yaml
 python main.py --config config/Diffconv_sum_concat_4.yaml
-python main.py --config config/conv1x1_4.yaml
+# python main.py --config config/conv1x1_4.yaml
 python main.py --config config/Diffconv_sum_add_8.yaml
-python main.py --config config/Diffconv_max_concat_8.yaml
-python main.py --config config/Diffconv_sum_add_16.yaml
-python main.py --config config/Diffconv_max_concat_16.yaml
-python main.py --config config/Diffconv_sum_add_4.yaml
-python main.py --config config/Diffconv_max_concat_4.yaml
+# python main.py --config config/Diffconv_max_concat_4.yaml
 python main.py --config config/Diffconv_max_add_8.yaml
-python main.py --config config/conv3x3_8.yaml
+# python main.py --config config/conv3x3_8.yaml
 python main.py --config config/Diffconv_max_add_16.yaml
-python main.py --config config/conv3x3_16.yaml
+# python main.py --config config/conv3x3_16.yaml
 python main.py --config config/Diffconv_max_add_4.yaml
-python main.py --config config/conv3x3_4.yaml

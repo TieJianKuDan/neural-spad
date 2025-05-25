@@ -10,6 +10,7 @@ from utils import SpadEncoder, load_config
 from model import get_model, get_fine_tune_model
 from utils import get_dataloader
 from train import get_loss, get_optimizer, get_task_handler, get_acc_selector, EarlyStopping
+from torch.optim.lr_scheduler import ReduceLROnPlateau
 
 from torch.utils.tensorboard import SummaryWriter
 from train.train_eval import train_one_epoch, evaluate
@@ -103,11 +104,14 @@ def main():
             min_delta=earlystop_cfg.get('min_delta', 1e-4)
         )
 
+    scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=0.1, patience=10)
+
     for epoch in range(1, epochs + 1):
         train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device, task_handler, spad_encoder,
                                                 epoch=epoch, total_epochs=epochs)
         test_loss, test_acc = evaluate(model, test_loader, criterion, device, task_handler, spad_encoder)
 
+        scheduler.step(test_loss)
         print(f'Epoch {epoch:2d}/{epochs}  '
               f'Train Loss: {train_loss:.4f}, Acc: {train_acc:.4f}  |  '
               f'Test Loss:  {test_loss:.4f}, Acc: {test_acc:.4f}')
