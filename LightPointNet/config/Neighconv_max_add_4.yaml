@@ -1,11 +1,11 @@
 task: depth
 train:
   epochs: 150
-  batch_size: 4
+  batch_size: 8
   lr: 0.001
   log_dir: checkpoints/Diffconv_SPAD_SUN_nconv_max_add_4
   save_every: 10
-  num_workers: 4
+  num_workers: 8
   optimizer: adam
   earlystop:
     patience: 20

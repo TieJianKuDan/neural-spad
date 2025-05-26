@@ -97,12 +97,12 @@ def main():
     best_model_selector, best_acc = get_acc_selector(config['task'])
 
     early_stopping = None
-    if 'earlystop' in config.get('train', {}):
-        earlystop_cfg = config['train']['earlystop']
-        early_stopping = EarlyStopping(
-            patience=earlystop_cfg.get('patience', 5),
-            min_delta=earlystop_cfg.get('min_delta', 1e-4)
-        )
+#    if 'earlystop' in config.get('train', {}):
+#        earlystop_cfg = config['train']['earlystop']
+#        early_stopping = EarlyStopping(
+#            patience=earlystop_cfg.get('patience', 5),
+#            min_delta=earlystop_cfg.get('min_delta', 1e-4)
+#        )
 
     scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=0.1, patience=10)
 
@@ -132,11 +132,11 @@ def main():
             torch.save({'epoch': epoch, 'model_state': model.state_dict()}, best_path)
             print(f'>> New best model saved ({best_acc:.4f}) to {best_path}')
 
-        if early_stopping is not None:
-            early_stopping(test_acc)
-            if early_stopping.early_stop:
-                print(f"Early stopping at epoch {epoch}")
-                break
+#        if early_stopping is not None:
+#            early_stopping(test_acc)
+#            if early_stopping.early_stop:
+#                print(f"Early stopping at epoch {epoch}")
+#                break
     writer.close()
     print('Training complete.')
 

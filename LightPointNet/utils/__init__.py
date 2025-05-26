@@ -26,10 +26,10 @@ def get_dataloader(config, train=True):
         raise ValueError(f"Unknown dataset: {name}")
     return DataLoader(
         dataset,
-        batch_size=8, #config['train']['batch_size'],
+        batch_size=config['train']['batch_size'],
         shuffle=train,
         pin_memory = True,
-        num_workers=8 #config['train']['num_workers']
+        num_workers=config['train']['num_workers']
         )
 
 

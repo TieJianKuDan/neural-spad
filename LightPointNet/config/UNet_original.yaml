@@ -5,7 +5,7 @@ train:
   lr: 0.001
   log_dir: checkpoints/UNet_ORIGINAL
   save_every: 10
-  num_workers: 4
+  num_workers: 8
   optimizer: adam  # adam, sgd, rmsprop
   loss:
     name: cross_entropy   # cross_entropy, l1, berhu, scale_invariant, gradient_loss

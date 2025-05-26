@@ -47,8 +47,10 @@ class DiffNeighborConv(nn.Module):
             self.compute_input_feat = self._diff_feat
         elif mode == 'plus':
             self.compute_input_feat = self._plus_feat
-        else:
+        elif mode == 'neigh':
             self.compute_input_feat = self._neigh_feat
+        else:
+            raise ValueError(f"Unknown mode: {mode}")
 
         # 聚合函数绑定
         self.aggregate = (
@@ -118,9 +120,11 @@ def build_neighbor_operator(
     combine: str = 'add'
 ) -> nn.Module:
     assert mode in ('diff', 'neigh', 'plus', 'conv3x3', 'conv1x1'), f"Unsupported mode: {mode}"
-    if mode == 'diff':
-        return DiffNeighborConv(in_channels, mid_channels, aggregation, combine)
-    if mode == 'conv3x3':
+    if mode in ('diff', 'neigh', 'plus'):
+        return DiffNeighborConv(in_channels, mid_channels, mode, aggregation, combine)
+    elif mode == 'conv3x3':
         return Conv3x3(in_channels, mid_channels)
-    # mode == 'conv1x1'
-    return Conv1x1(in_channels, mid_channels)
+    elif mode == 'conv1x1':
+        return Conv1x1(in_channels, mid_channels)
+    else: 
+        raise ValueError(f"Unknown mode: {mode}")
