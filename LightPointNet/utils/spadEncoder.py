@@ -1,24 +1,30 @@
 import torch
 from .transient_loaders import TransientGenerator
-from .dtof import BaseEWHSPC
+from .dtof import BaseEWHSPC, PEDHBaseClass
 
 class SpadEncoder():
     def __init__(self,
                  parameters,
+                 batch_size = 1,
                  device="cuda"):
 
         self.N_tbins = parameters['N_tbins']
         self.tmax = parameters['tmax']
         self.FWHM = parameters['FWHM']
         self.N_pulses = parameters['N_pulses']
-        self.N_ewhbins = parameters['N_ewhbins']
         self.seed_val = parameters['seed_val']
         self.alpha_sig = parameters['alpha_sig']
         self.alpha_bkg = parameters['alpha_bkg']
         self.topCountNormal = self.N_pulses * self.alpha_sig
 
-        self.tr_gen = TransientGenerator(N_tbins=parameters['N_tbins'], tmax=parameters['tmax'], FWHM=parameters['FWHM'])
-        self.spc = BaseEWHSPC(parameters['N_pulses'], device, parameters['N_tbins'], parameters['N_ewhbins'], seed=parameters['seed_val'])
+        self.multiBatch = False
+        self.tr_gen = TransientGenerator(N_tbins=parameters['N_tbins'], tmax=parameters['tmax'], FWHM=parameters['FWHM'], device=device)
+        if 'method' not in parameters or parameters['method'] == 'ewh':
+            self.multiBatch = True
+            self.spc = BaseEWHSPC(parameters['N_pulses'], device, parameters['N_tbins'], parameters['N_ewhbins'], seed=parameters['seed_val'])
+        else:
+            self.multiBatch = False
+            self.spc = PEDHBaseClass(120, 160, parameters['N_pulses'], device, parameters['N_tbins'], parameters['N_edhbins'], batch_size=batch_size, step_params = {"k":2, "step_vals":[1],})
 
     def encode(self, gt_dist):
         # 输入形状:
@@ -31,14 +37,11 @@ class SpadEncoder():
         albedo = torch.ones_like(gt_dist)
         phi_bar = self.tr_gen.get_transient(gt_dist, albedo, albedo, 
                                           self.alpha_sig, self.alpha_bkg)
-        
-        # 生成等宽直方图 [B, N_ewhbins, H, W]
-        ewh = self.spc.histogram(phi_bar)
-        
-        # 归一化处理
-        sum_ewh = ewh.sum(dim=1, keepdim=True)
-        mask = sum_ewh > self.N_pulses
-        ewh = torch.where(mask, ewh * (self.N_pulses / sum_ewh), ewh)
-        
-        return ewh.float() / self.topCountNormal
+        if self.multiBatch:
+            # 生成等宽直方图 [B, N_ewhbins, H, W]
+            ewh = self.spc.histogram(phi_bar, self.topCountNormal)
+            return ewh
+        else:
+            edh = self.spc.histogram(phi_bar.permute(0, 2, 3, 1))
+            return edh # [B, H, W, 32]
 

@@ -28,7 +28,8 @@ def get_loss(config):
     elif name == "l1":
         # 深度估计 - L1损失
         return mask_loss_wrapper(nn.L1Loss(**params))
-
+    elif name == "l2":
+        return mask_loss_wrapper(nn.MSELoss(**params))
     elif name == "berhu":
         # 深度估计 - BerHu损失（L1+L2自适应）
         return mask_loss_wrapper(BerHuLoss(**params))

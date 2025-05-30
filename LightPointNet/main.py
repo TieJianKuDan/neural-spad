@@ -71,7 +71,7 @@ def main():
         base_config = config['model']
         model = get_model(base_config, pretrain=False).to(device)
 
-    spad_encoder = SpadEncoder(config['spcsim'], device) if config['spcsim']['enable'] else None
+    spad_encoder = SpadEncoder(config['spcsim'], device = device) if config['spcsim']['enable'] else None
     task_handler = get_task_handler(config['task'])
     test_loader = get_dataloader(config, train=False)
     criterion = get_loss(config['train'])
