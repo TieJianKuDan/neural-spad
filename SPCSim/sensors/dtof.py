@@ -767,15 +767,40 @@ class PEDHBaseClass(BaseEDHSPC):
     self.kp = self.kp*0
     self.pl = self.pl*0
     self.pe = self.pe*0
+    
+    # 假设：hist, ts, e1 均在 GPU 上
+    # 预处理：扩展 e1 为 [Nr, Nc, N_edhbins-1, 1]
+    e1_exp = self.e1.unsqueeze(-1)  # [120,160,31,1]
 
-    self.kp = torch.sum(hist, axis=2).reshape(self.Nr, self.Nc, 1).to(self.device)
+    # 扩展 ts -> [Nr, Nc, 1, 1024]
+    ts_exp = ts.unsqueeze(2)
 
-    for i in range(self.N_edhbins-1):
-      pa_mask = ts > self.e1[:,:,i].clone().reshape(self.Nr, self.Nc, 1).to(self.device)
-      pb_mask = (ts < self.e1[:,:,i].clone().reshape(self.Nr, self.Nc, 1).to(self.device))*(ts>0)
-      # NOTE: This implementation can also handle cases when more than one photons are detected
-      self.pl[:,:,i] = torch.sum(pa_mask*hist, axis=2)
-      self.pe[:,:,i] = torch.sum(pb_mask*hist, axis=2)
+    # 广播比较生成所有 mask：[120,160,31,1024]
+    pa_mask = (ts_exp > e1_exp)
+    pb_mask = (ts_exp < e1_exp) & (ts_exp > 0)
+
+    # 扩展 hist -> [120,160,1,1024]
+    hist_exp = hist.unsqueeze(2)
+
+    # 相乘后在最后一维求和
+    pl_all = torch.sum(pa_mask.float() * hist_exp, dim=3)  # [120,160,31]
+    pe_all = torch.sum(pb_mask.float() * hist_exp, dim=3)  # [120,160,31]
+
+    # 将结果写入
+    self.pl = pl_all
+    self.pe = pe_all
+
+    # 计算 kp（不变）
+    self.kp = torch.sum(hist, dim=2, keepdim=True)
+
+    # self.kp = torch.sum(hist, axis=2).reshape(self.Nr, self.Nc, 1).to(self.device)
+
+    # for i in range(self.N_edhbins-1):
+    #   pa_mask = ts > self.e1[:,:,i].clone().reshape(self.Nr, self.Nc, 1).to(self.device)
+    #   pb_mask = (ts < self.e1[:,:,i].clone().reshape(self.Nr, self.Nc, 1).to(self.device))*(ts>0)
+    #   # NOTE: This implementation can also handle cases when more than one photons are detected
+    #   self.pl[:,:,i] = torch.sum(pa_mask*hist, axis=2)
+    #   self.pe[:,:,i] = torch.sum(pb_mask*hist, axis=2)
 
   def update_delta(self):
     r"""Method to update the difference between early photons (``pe``) and late photons (``pl``). 
@@ -864,8 +889,8 @@ class PEDHBaseClass(BaseEDHSPC):
       hist = self.sim_poisson_process(phi_bar)
       ewh_img+=hist
       edh_img = self.update_edh(hist)
-      if self.save_traj:
-        traj.append(edh_img[self.pix_r,self.pix_c,:].cpu().tolist())
+      # if self.save_traj:
+      #   traj.append(edh_img[self.pix_r,self.pix_c,:].cpu().tolist())
     
 
     edh_bins = self.e1
@@ -874,15 +899,15 @@ class PEDHBaseClass(BaseEDHSPC):
     oedh_bins = self.ewh2edh(ewh_img)
     oedh_bins = self.add_extreme_boundaries(oedh_bins)
 
-    gt_edh_bins = self.ewh2edh(phi_bar)
-    gt_edh_bins = self.add_extreme_boundaries(gt_edh_bins)
+    # gt_edh_bins = self.ewh2edh(phi_bar)
+    # gt_edh_bins = self.add_extreme_boundaries(gt_edh_bins)
 
     captured_data = {
         'edh':edh_bins,
         'oedh':oedh_bins,
-        'gtedh':gt_edh_bins,
-        'ewh':ewh_img,
-        'traj':traj,
+        # 'gtedh':gt_edh_bins,
+        # 'ewh':ewh_img,
+        # 'traj':traj,
     }
     return captured_data
 

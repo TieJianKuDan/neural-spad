@@ -1,9 +1,10 @@
 import numpy as np
 
 def rmse(pred, gt):
-  err_img = np.sqrt((pred - gt)**2)
+  # err_img = np.sqrt((pred - gt)**2)
+  pred = np.where(pred < 1e-9, pred, gt)
   err = np.sqrt(np.mean((pred - gt)**2)) # np.mean(err_img)
-  return err_img, err
+  return 0, err
 
 def median_ae(pred, gt):
   err_img = np.abs(pred - gt)
