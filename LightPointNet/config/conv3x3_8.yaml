@@ -3,16 +3,17 @@ train:
   epochs: 150
   batch_size: 8
   lr: 0.001
-  log_dir: checkpoints/Diffconv_SPAD_SUN_conv3_8
+  log_dir: checkpoints/berhu_e_Diffconv_SPAD_SUN_conv3_8
   save_every: 10
   num_workers: 8
   optimizer: adam
   earlystop:
     patience: 20
     min_delta: 0.001
-  loss:
-    name: l1
-    params: {}
+  loss: 
+    name: berhu
+    params:
+      delta: 0.1
 eval:
   checkpoint: checkpoints/Diffconv_SPAD_SUN/2025-05-20-17_36/best_checkpoint.pth
 data:

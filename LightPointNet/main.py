@@ -11,9 +11,10 @@ from model import get_model, get_fine_tune_model
 from utils import get_dataloader
 from train import get_loss, get_optimizer, get_task_handler, get_acc_selector, EarlyStopping
 from torch.optim.lr_scheduler import ReduceLROnPlateau
-
+from torch.optim.lr_scheduler import ExponentialLR
 from torch.utils.tensorboard import SummaryWriter
 from train.train_eval import train_one_epoch, evaluate
+from model.QuantDiff_base import QuantDiffDepth
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -21,10 +22,98 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 def parse_args():
     parser = argparse.ArgumentParser(description='Train U-Net Classifier on SPAD data')
     parser.add_argument('--config', type=str, required=True, help='Path to config YAML file')
-    parser.add_argument('--fine_tune', type=int, default=0, help='Fine tune (1) or train (0) model')
+    parser.add_argument('--fine_tune', action='store_true', help='Fine tune (1) or train (0) model')
     parser.add_argument('--eval_only', action='store_true', help='Only run evaluation without training')
 
+    parser.add_argument('--quantize', action='store_true', help='Quantize the model')
+    parser.add_argument('--quant_calib_size', type=int, default=100, help='Number of samples for quantization calibration')
+    parser.add_argument('--quant_output_path', type=str, default='quantized_model.pth', help='Output path for quantized model')
+
     return parser.parse_args()
+
+
+def prepare_calibration_data(config, calib_size, spad_encoder):
+    """准备量化校准数据"""
+    train_loader = get_dataloader(config, train=True)
+    calibration_data = []
+    total_samples = 0
+    
+    with torch.no_grad():
+        for batch in train_loader:
+            data = batch[0].to(device)
+            if spad_encoder is not None:
+                data = spad_encoder.encode(data)
+            calibration_data.append(data)
+            total_samples += data.size(0)
+            if total_samples >= calib_size:
+                break
+    
+    return calibration_data
+
+
+def load_model_to_quant_model(float_model, config):
+    """将浮点模型加载到量化模型中"""
+    base_config = config['model']['params']
+    quant_model = QuantDiffDepth(
+        spad_in_channels=base_config['spad_in_channels'],
+        spad_out_channels=base_config['spad_out_channels'],
+        base_ch=base_config['base_ch'],
+        fc_mid_ch=base_config.get('fc_mid_ch', 16),
+        mode=base_config['mode'],
+        aggregation=base_config['aggregation'],
+        combine=base_config['combine']
+    ).to(device)
+    
+    # 将浮点权重复制到量化模型（跳过量化存根）
+    float_state_dict = float_model.state_dict()
+    quant_state_dict = quant_model.state_dict()
+    
+    # 创建映射：量化模型参数名 -> 浮点模型参数名
+    param_mapping = {}
+    for name in quant_state_dict.keys():
+        # 跳过量化存根参数
+        if 'quant' in name or 'dequant' in name:
+            continue
+        # 特殊处理第一层算子
+        if name.startswith('inc.0.operator.'):
+            # 映射格式: inc.0.operator.conv_self.weight -> inc.0.conv_self.weight
+            mapped_name = name.replace('inc.0.operator.', 'inc.0.')
+        else:
+            mapped_name = name
+        
+        param_mapping[name] = mapped_name
+    
+    # 复制匹配的权重
+    for quant_name, float_name in param_mapping.items():
+        if float_name in float_state_dict:
+            quant_state_dict[quant_name] = float_state_dict[float_name]
+    
+    quant_model.load_state_dict(quant_state_dict)
+    return quant_model
+
+
+def quantize_model(float_model, config, spad_encoder, calib_size=100):
+    """量化模型主函数"""
+    print(">> Preparing quantization...")
+    
+    # 1. 创建量化模型并加载浮点权重
+    quant_model = load_model_to_quant_model(float_model, config)
+    
+    # 2. 准备校准数据
+    calibration_data = prepare_calibration_data(config, calib_size, spad_encoder)
+    
+    # 3. 准备量化
+    quant_model.prepare_quantization()
+    
+    # 4. 校准
+    print(f">> Calibrating with {len(calibration_data)} batches...")
+    quant_model.calibrate(calibration_data)
+    
+    # 5. 转换为量化模型
+    quant_model.convert_to_quantized()
+    
+    print(">> Quantization complete!")
+    return quant_model
 
 
 def main():
@@ -40,7 +129,46 @@ def main():
     config_dst = os.path.join(log_dir, 'config.yaml')
     shutil.copy2(args.config, config_dst)
 
-    if args.fine_tune == 1:
+    spad_encoder = SpadEncoder(config['spcsim'], device = device) if config['spcsim']['enable'] else None
+    task_handler = get_task_handler(config['task'])
+    test_loader = get_dataloader(config, train=False)
+    criterion = get_loss(config['train'])
+
+    # ========== 量化模式 ==========
+    if args.quantize:
+        print(">> Running quantization mode...")
+        
+        base_config = config['model']
+        float_model = get_model(base_config, pretrain=False).to(device)
+        
+        ckpt_path = config['eval']['checkpoint']
+        assert os.path.isfile(ckpt_path), f"Checkpoint {ckpt_path} not found"
+        checkpoint = torch.load(ckpt_path, map_location="cuda")
+        float_model.load_state_dict(checkpoint['model_state'])
+
+        # 量化模型
+        quant_model = quantize_model(
+            float_model, 
+            config, 
+            spad_encoder,
+            calib_size=args.quant_calib_size
+        )
+        
+        # 保存量化模型
+        quant_path = args.quant_output_path
+        torch.save({
+            'model_state': quant_model.state_dict(),
+            'quantized': True
+        }, quant_path)
+        print(f">> Quantized model saved to {quant_path}")
+        
+        test_loss, test_acc = evaluate(
+            quant_model, test_loader, criterion, device, task_handler, spad_encoder
+        )
+        print(f">> Quantized Model Eval - Loss: {test_loss:.4f}, Acc: {test_acc:.4f}")
+        return
+    
+    if args.fine_tune:
         fine_tune_config = config['fine_tune']
 
         base_config = fine_tune_config['base']
@@ -71,11 +199,6 @@ def main():
         base_config = config['model']
         model = get_model(base_config, pretrain=False).to(device)
 
-    spad_encoder = SpadEncoder(config['spcsim'], device = device) if config['spcsim']['enable'] else None
-    task_handler = get_task_handler(config['task'])
-    test_loader = get_dataloader(config, train=False)
-    criterion = get_loss(config['train'])
-
     # ========== eval only ==========
     if args.eval_only:
         print(">> Running evaluation only...")
@@ -104,7 +227,8 @@ def main():
 #            min_delta=earlystop_cfg.get('min_delta', 1e-4)
 #        )
 
-    scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=0.1, patience=10)
+    # scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=0.1, patience=10)
+    scheduler = ExponentialLR(optimizer, gamma = 0.985)
 
     for epoch in range(1, epochs + 1):
         train_loss, train_acc = train_one_epoch(model, train_loader, criterion, optimizer, device, task_handler, spad_encoder,

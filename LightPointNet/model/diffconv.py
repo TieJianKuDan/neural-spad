@@ -35,10 +35,9 @@ class DiffNeighborConv(nn.Module):
 
         # 邻域卷积（8组）
         self.conv_neigh = nn.Conv2d(
-            in_channels * 8,
-            mid_channels * 8,
+            in_channels,
+            mid_channels,
             kernel_size=1,
-            groups=8,
             bias=True
         )
 
@@ -68,13 +67,16 @@ class DiffNeighborConv(nn.Module):
         self.register_buffer('nbh_idx', torch.tensor([0,1,2,3,5,6,7,8], dtype=torch.long))
 
     def _diff_feat(self, x, neigh):
-        return x.repeat_interleave(8, dim=1) - neigh
+        # 返回形状 [N, 8, C, H, W]
+        return (x.unsqueeze(1) - neigh.view(x.size(0), 8, self.in_channels, x.size(2), x.size(3)))
 
     def _plus_feat(self, x, neigh):
-        return x.repeat_interleave(8, dim=1) + neigh
+        # 返回形状 [N, 8, C, H, W]
+        return (x.unsqueeze(1) + neigh.view(x.size(0), 8, self.in_channels, x.size(2), x.size(3)))
 
     def _neigh_feat(self, x, neigh):
-        return neigh
+        # 返回形状 [N, 8, C, H, W]
+        return neigh.view(x.size(0), 8, self.in_channels, x.size(2), x.size(3))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         N, C, H, W = x.size()
@@ -82,13 +84,23 @@ class DiffNeighborConv(nn.Module):
         # 提取邻域像素
         patches = F.unfold(x, kernel_size=3, padding=1)       # [N, C*9, H*W]
         patches = patches.view(N, C, 9, H, W)                  # [N, C, 9, H, W]
-        neigh = patches[:, :, self.nbh_idx, :, :].contiguous().view(N, C * 8, H, W)
+        neigh = patches[:, :, self.nbh_idx, :, :].contiguous()
 
         # 输入特征构建（提前绑定的方式）
         input_feat = self.compute_input_feat(x, neigh)
 
+        # 将邻域特征展平为 [N*8, C, H, W]
+        input_feat_flat = input_feat.view(N * 8, C, H, W)
         # 卷积 + 聚合
-        e8 = self.conv_neigh(input_feat).view(N, self.mid_channels, 8, H, W)
+        # 使用共享卷积处理所有邻域位置
+        e8_flat = self.conv_neigh(input_feat_flat)  # [N*8, mid_channels, H, W]
+        
+        # 恢复形状为 [N, 8, mid_channels, H, W]
+        e8 = e8_flat.view(N, 8, self.mid_channels, H, W)
+
+        # 转置维度为 [N, mid_channels, 8, H, W] 以便聚合
+        e8 = e8.permute(0, 2, 1, 3, 4).contiguous()
+
         f = self.aggregate(e8)
 
         # 自身特征 + 融合

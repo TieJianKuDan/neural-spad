@@ -32,7 +32,7 @@ def get_loss(config):
         return mask_loss_wrapper(nn.MSELoss(**params))
     elif name == "berhu":
         # 深度估计 - BerHu损失（L1+L2自适应）
-        return mask_loss_wrapper(BerHuLoss(**params))
+        return mask_loss_wrapper(nn.HuberLoss(**params))
 
     elif name == "scale_invariant":
         # 深度估计 - 尺度不变损失
