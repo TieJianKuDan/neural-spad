@@ -1,6 +1,7 @@
 import argparse
 import torch
 import os
+import sys
 import shutil
 from datetime import datetime
 import re
@@ -15,20 +16,47 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 def parse_args():
     parser = argparse.ArgumentParser(description='Eval tradition method on SPAD data')
     parser.add_argument('--config', type=str, required=True, help='Path to config YAML file')
+    parser.add_argument('--device', type=int, default=0, help='gpu divice number')
+    parser.add_argument('--alpha_sig', type=float, default=0.1, help='alpha_sig number')
     return parser.parse_args()
 
 class EWH():
     def __init__(self, config):
         self.distPerBin = config['tmax']*0.15/config['N_ewhbins']
         
-    def compute(self, histogram: torch.Tensor) -> torch.Tensor:
+    def compute(self, histogram: torch.Tensor, window_size = 5) -> torch.Tensor:
         # input:
         #   histogram: [B, 1024, H, W]
         # output:
         #   depth: [B, 1, H, W]
-        max_idx = histogram.argmax(dim=1, keepdim=True)
-        depth = (max_idx.float()+0.5) * self.distPerBin
+        B, N_bins, H, W = histogram.shape
+        half_window = window_size // 2
 
+        # Step 1: 找到主峰位置 [B, 1, H, W]
+        peak_idx = histogram.argmax(dim=1, keepdim=True)    # [B, 1, H, W]
+
+        # Step 2: 构造每个像素的bin索引 [1, N_bins, 1, 1]
+        bins = torch.arange(N_bins, device=histogram.device).view(1, N_bins, 1, 1)
+
+        # Step 3: 生成窗口mask
+        # window_mask: [B, N_bins, H, W]
+        window_mask = (
+            (bins >= (peak_idx - half_window)) &
+            (bins <= (peak_idx + half_window))
+        )
+
+        # Step 4: 局部质心计算
+        hist_window = histogram * window_mask.float()           # [B, N_bins, H, W]
+        bins_float = bins.expand(B, N_bins, H, W).float()
+
+        weighted_sum = (hist_window * bins_float).sum(dim=1, keepdim=True)  # [B, 1, H, W]
+        total_sum = hist_window.sum(dim=1, keepdim=True) + 1e-6
+
+        center_bin = weighted_sum / total_sum   # [B, 1, H, W]
+        # 如果需要和原来一样加0.5
+        center_bin = center_bin + 0.5
+
+        depth = center_bin * self.distPerBin    # [B, 1, H, W]
         return depth
 
 class EDH:
@@ -195,7 +223,11 @@ def get_traditional_method(method, config):
 def main():
     args = parse_args()
     config = load_config(args.config)
-    
+    config['spcsim']['alpha_sig'] = args.alpha_sig
+    config['spcsim']['alpha_bkg'] = 1 - args.alpha_sig
+    print(config)
+
+    torch.cuda.set_device(args.device)
     current_time = datetime.now().strftime("%Y-%m-%d-%H_%M")
     log_dir = os.path.join(config['train']['log_dir'], current_time)
 
@@ -243,4 +275,6 @@ def evaluate(method, spad_encoder, dataloader, loss_computer, acc_computer):
     return running_loss/total, correct/total
 
 if __name__ == '__main__':
+    full_command = "python " + " ".join(sys.argv)
+    print(full_command)
     main()

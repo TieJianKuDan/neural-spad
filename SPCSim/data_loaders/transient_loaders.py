@@ -40,7 +40,7 @@ class TransientGenerator:
         signal_attn (torch.tensor) : Attenuated signal
     """
 
-    signal_attn = torch.divide(albedo*1.0,dist**2)
+    signal_attn = torch.where(dist > 0, albedo / (dist ** 2), torch.zeros_like(dist))
     self.temp_alpha = signal_attn.clone()
     signal_attn = signal_attn.reshape(signal_attn.shape[0],signal_attn.shape[1],1) #####
     return signal_attn

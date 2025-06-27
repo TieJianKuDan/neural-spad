@@ -4,7 +4,7 @@ import os
 import shutil
 from datetime import datetime
 import re
-
+import sys
 from utils import SpadEncoder, load_config
 
 from model import get_model, get_fine_tune_model
@@ -28,6 +28,8 @@ def parse_args():
     parser.add_argument('--quantize', action='store_true', help='Quantize the model')
     parser.add_argument('--quant_calib_size', type=int, default=100, help='Number of samples for quantization calibration')
     parser.add_argument('--quant_output_path', type=str, default='quantized_model.pth', help='Output path for quantized model')
+    parser.add_argument('--device', type=int, default=0, help='gpu divice number')
+    parser.add_argument('--alpha_sig', type=float, default=0.1, help='alpha_sig number')
 
     return parser.parse_args()
 
@@ -120,6 +122,11 @@ def main():
     args = parse_args()
     config = load_config(args.config)
 
+    config['spcsim']['alpha_sig'] = args.alpha_sig
+    config['spcsim']['alpha_bkg'] = 1 - args.alpha_sig
+    print(config)
+    torch.cuda.set_device(args.device)
+    
     current_time = datetime.now().strftime("%Y-%m-%d-%H_%M")
     log_dir = os.path.join(config['train']['log_dir'], current_time)
 
@@ -266,4 +273,6 @@ def main():
 
 
 if __name__ == '__main__':
+    full_command = "python " + " ".join(sys.argv)
+    print(full_command)
     main()

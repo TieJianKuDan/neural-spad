@@ -3,6 +3,7 @@ import numpy as np
 from tqdm import tqdm
 import math
 import sys
+import torch.nn.functional as F
 
 class BaseDtofSPC:
   r"""Base class for direct time-of-flight single-photon cameras.
@@ -637,31 +638,16 @@ class HEDHBaseClass(BaseEDHSPC):
     """
 
     self.reset_edh()
-    traj = []
-    ewh_img = 0
     for i in tqdm(range(self.N_pulses)):
       hist = self.sim_poisson_process(phi_bar)
-      ewh_img+=hist
-      edh_img = self.update_edh(hist)
-      if self.save_traj:
-        traj.append(edh_img[self.pix_r,self.pix_c,:].cpu().tolist())
-    
+      self.update_edh(hist)
+
 
     edh_bins = self.e1
     edh_bins = self.add_extreme_boundaries(edh_bins)
 
-    oedh_bins = self.ewh2edh(ewh_img)
-    oedh_bins = self.add_extreme_boundaries(oedh_bins)
-
-    gt_edh_bins = self.ewh2edh(phi_bar)
-    gt_edh_bins = self.add_extreme_boundaries(gt_edh_bins)
-
     captured_data = {
-        'edh':edh_bins,
-        'oedh':oedh_bins,
-        'gtedh':gt_edh_bins,
-        'ewh':ewh_img,
-        'traj':traj,
+        'edh':edh_bins
     }
     return captured_data
 
@@ -996,3 +982,244 @@ class PEDHOptimized(PEDHBaseClass):
     self.cy_cnt+=1
 
     return self.e1 
+
+
+class SpactialStatistical_EWHSPC(BaseDtofSPC):
+  r""" This SPC class simulates photon measurements and captures them in form of "memory-efficient and Real time SPAD-based dToF
+
+  """
+  def __init__(self,Nr, Nc, N_pulses, device, N_tbins, seed=0, theta=3, candidates=5):
+    BaseDtofSPC.__init__(self,Nr, Nc, N_pulses, device, N_tbins, seed=seed)
+    r"""
+    Args:
+        Nr (int): Number of rows
+        Nc (int): Number of columns
+        N_pulses (int): Number of laser pulses
+        device (int): Device `cpu` or `gpu`
+        N_tbins (int): Number of time bins (frame)
+        N_ewhbins (int): Number of equi-width histogram bins.
+        fast_sim (int): Avoid simulating on a per cycle basis (default true)
+    """
+    self.theta = theta
+    self.candidates = candidates
+
+
+  def capture(self, phi_bar):
+    r"""Method to generate SPC data for average incident photon flux (phi_bar) for 
+    given number of laser cycles and other SPC intrinsic parameters.
+
+    Args:
+        phi_bar (torch.tensor): Average incident photon flux tensor of shape (Nr, Nc, N_tbins)
+
+    Returns:
+        captured_data (dictionary): Dictionary containing EW histogram tensor
+    """
+    B, N_tbins, Nr, Nc = phi_bar.shape
+    device = phi_bar.device
+
+    self.frequency_image = torch.zeros((B, Nr, Nc), dtype=torch.int32, device=device)
+    self.depth_image = torch.zeros((B, Nr, Nc), dtype=torch.int32, device=device)
+    self.candidates_data = torch.zeros((B, Nr, Nc, self.candidates, 2), dtype=torch.int32, device=device)
+    
+    # [B, N_tbins, Nr, Nc] -> [B, Nr, Nc, N_tbins]
+    probs_reshaped = phi_bar.permute(0, 2, 3, 1).contiguous()   # [B, Nr, Nc, N_tbins]
+    probs_reshaped = probs_reshaped.view(-1, N_tbins)           # [B*Nr*Nc, N_tbins]
+    probs_reshaped = torch.clamp(probs_reshaped, min=1e-8)
+    row_sums = probs_reshaped.sum(dim=1, keepdim=True)
+    probs_reshaped = probs_reshaped / (row_sums + 1e-8)
+
+    for cycles in range(self.N_pulses):
+
+      sampled_indices = torch.multinomial(probs_reshaped, num_samples=1)  # [B*Nr*Nc, 1]
+      sampled_indices = sampled_indices.view(B, Nr, Nc).int()             # [B, Nr, Nc]
+
+      sampled_indices_f = sampled_indices.float().unsqueeze(1)  # [B, 1, Nr, Nc]
+      # 一次性 pad 全 batch
+      padded = F.pad(sampled_indices_f, (1, 1, 1, 1), mode='replicate')  # [B, 1, Nr+2, Nc+2]
+      neigh_mask = []
+      for dx in [-1, 0, 1]:
+        for dy in [-1, 0, 1]:
+          neighbor = padded[:, 0, 1+dx:1+dx+Nr, 1+dy:1+dy+Nc]
+          # [B, Nr, Nc]
+          neigh_mask.append((torch.abs(neighbor - sampled_indices.float()) < self.theta).int())
+      neigh_mask = torch.stack(neigh_mask, dim=0)  # [9, B, Nr, Nc]
+      self.frequency_image = neigh_mask.sum(dim=0).int()  # [B, Nr, Nc]
+
+      # 候选池更新
+      candidate_depths = self.candidates_data[..., 0]  # [B, Nr, Nc, N_cand]
+      candidate_freqs = self.candidates_data[..., 1]   # [B, Nr, Nc, N_cand]
+      diff = torch.abs(candidate_depths - sampled_indices.unsqueeze(-1))
+      match = diff < self.theta
+      any_match, match_idx = match.max(dim=-1)
+      update_mask = any_match
+      batch_idx, row_idx, col_idx = torch.where(update_mask)
+      self.frequency_image[batch_idx, row_idx, col_idx] += candidate_freqs[batch_idx, row_idx, col_idx, match_idx[batch_idx, row_idx, col_idx]]
+      # 最小频率候选替换
+      min_freq, min_idx = candidate_freqs.min(dim=-1)
+      update_mask2 = self.frequency_image > min_freq
+      batch_idx2, row_idx2, col_idx2 = torch.where(update_mask2)
+      candidate_depths[batch_idx2, row_idx2, col_idx2, min_idx[batch_idx2, row_idx2, col_idx2]] = sampled_indices[batch_idx2, row_idx2, col_idx2]
+      candidate_freqs[batch_idx2, row_idx2, col_idx2, min_idx[batch_idx2, row_idx2, col_idx2]] = self.frequency_image[batch_idx2, row_idx2, col_idx2]
+      # aging
+      freq = self.candidates_data[..., 1].float()
+      decayed = (freq * 0.9375).int().clamp(min=1)
+      result = torch.where(freq < 10, freq, decayed)
+      self.candidates_data[..., 1] = result.int()
+
+    candidate_freqs = self.candidates_data[..., 1]
+    candidate_depths = self.candidates_data[..., 0]
+    max_freq, _ = candidate_freqs.max(dim=-1, keepdim=True)
+    valid = candidate_freqs > (max_freq / 2)
+    sum_depth = (candidate_depths.float() * valid.float()).sum(dim=-1)
+    count_depth = valid.float().sum(dim=-1).clamp(min=1)
+    final_depth = sum_depth / count_depth  # [B, Nr, Nc]
+
+    return {"depth_image": final_depth}
+  
+
+class HEDH(BaseDtofSPC):
+  r""" This SPC class simulates photon measurements and captures them in form of "memory-efficient and Real time SPAD-based dToF
+
+  """
+  def __init__(self,Nr, Nc, N_pulses, device, N_tbins, N_edhbins, seed=0, tmax=80):
+    BaseDtofSPC.__init__(self,Nr, Nc, N_pulses, device, N_tbins, seed=seed)
+    r"""
+    Args:
+        Nr (int): Number of rows
+        Nc (int): Number of columns
+        N_pulses (int): Number of laser pulses
+        device (int): Device `cpu` or `gpu`
+        N_tbins (int): Number of time bins (frame)
+        N_ewhbins (int): Number of equi-width histogram bins.
+        fast_sim (int): Avoid simulating on a per cycle basis (default true)
+    """
+    if not (N_edhbins and (N_edhbins & (N_edhbins - 1) == 0)):
+      raise ValueError("edhbins must be a power of 2.")
+    self.edhbins = N_edhbins
+    self.tmax = tmax
+
+
+  def capture(self, phi_bar):
+    r"""Method to generate SPC data for average incident photon flux (phi_bar) for 
+    given number of laser cycles and other SPC intrinsic parameters.
+
+    Args:
+        phi_bar (torch.tensor): Average incident photon flux tensor of shape (Nr, Nc, N_tbins)
+
+    Returns:
+        captured_data (dictionary): Dictionary containing EW histogram tensor
+    """
+    B, N_tbins, Nr, Nc = phi_bar.shape
+    device = phi_bar.device
+    C_LIGHT = 3e8
+    num_stages = int(math.log2(self.edhbins))
+    if self.N_pulses < num_stages:
+        raise ValueError("N_pulses must be greater than or equal to the number of stages (log2(edhbins)).")
+    pulses_per_stage = self.N_pulses // num_stages
+
+    boundaries = torch.full((B, Nr, Nc, self.edhbins - 1), 
+                            fill_value=N_tbins / 2, 
+                            dtype=torch.float32, 
+                            device=device)
+    
+    # [B, N_tbins, Nr, Nc] -> [B, Nr, Nc, N_tbins]
+    probs_reshaped = phi_bar.permute(0, 2, 3, 1).contiguous()   # [B, Nr, Nc, N_tbins]
+    probs_reshaped = probs_reshaped.view(-1, N_tbins)           # [B*Nr*Nc, N_tbins]
+    probs_reshaped = torch.clamp(probs_reshaped, min=1e-8)
+    row_sums = probs_reshaped.sum(dim=1, keepdim=True)
+    probs_reshaped = probs_reshaped / (row_sums + 1e-8)
+
+    for stage in range(num_stages):
+        # 确定当前阶段需要激活的Binner（边界）的索引
+        num_active_binners = 2**stage
+        step = self.edhbins // num_active_binners
+        start_idx = (step // 2) - 1
+        active_indices = torch.arange(start_idx, self.edhbins, step, device=device)
+
+        # 在当前阶段的分配周期内进行迭代
+        for _ in range(pulses_per_stage):
+            # 模拟一次激光脉冲，为每个像素采样一个光子的到达时间
+            sampled_indices = torch.multinomial(probs_reshaped, num_samples=1)  # [B*Nr*Nc, 1]
+            sampled_indices = sampled_indices.view(B, Nr, Nc).float()           # [B, Nr, Nc]
+
+            # 为了并行更新，将采样时间扩展以匹配激活边界的数量
+            sampled_indices_exp = sampled_indices.unsqueeze(-1) # [B, Nr, Nc, 1]
+
+            # 获取当前阶段所有激活的边界值
+            # shape: [B, Nr, Nc, num_active_binners]
+            active_boundaries = boundaries[:, :, :, active_indices]
+
+            # ---- 核心逻辑: 无计数更新 ----
+            # 比较每个光子到达时间与对应的活动边界
+            # update > 0 表示光子在右侧, update < 0 表示光子在左侧
+            update = (sampled_indices_exp > active_boundaries).float() * 2 - 1
+
+            # ---- 关键步骤: 确定Binner的有效工作范围 ----
+            # 一个Binner只对落入其父节点所划分区域内的光子做出反应
+            # 如果是第0阶段 (stage 0)，所有光子都有效
+            if stage > 0:
+                # 找到父节点的边界值来确定范围
+                parent_step = step * 2
+                parent_start_idx = (parent_step // 2) - 1
+                parent_indices = torch.arange(parent_start_idx, self.edhbins, parent_step, device=device)
+                
+                # 父节点将区域一分为二，我们需要找到每个活动binner属于哪个父节点的哪个半区
+                # 形状为 [B, Nr, Nc, num_active_binners]
+                parent_boundaries = boundaries[:, :, :, parent_indices].repeat_interleave(2, dim=-1)
+                
+                # 奇数索引的binner在其父节点的左侧，偶数索引的在右侧
+                is_left_child = (torch.arange(num_active_binners, device=device) % 2 == 0)
+                
+                # 创建掩码，判断光子是否落在Binner的有效工作区内
+                is_in_domain = torch.where(is_left_child, 
+                                           sampled_indices_exp < parent_boundaries, 
+                                           sampled_indices_exp >= parent_boundaries)
+                
+                # 只有在有效区内的光子才能触发更新
+                update *= is_in_domain
+
+            # 应用更新
+            new_active_boundaries = active_boundaries + update
+            
+            # 将更新后的值写回总边界张量中
+            boundaries[:, :, :, active_indices] = new_active_boundaries
+
+    # 确保边界值不会超出范围
+    boundaries = torch.clamp(boundaries, 0, N_tbins - 1)
+
+    # Step 3.1: Sort the calculated boundaries and add the frame start/end points.
+    sorted_boundaries, _ = torch.sort(boundaries, dim=-1)
+    zeros = torch.zeros((B, Nr, Nc, 1), device=device, dtype=torch.float32)
+    endpoints = torch.full((B, Nr, Nc, 1), float(N_tbins - 1), device=device, dtype=torch.float32)
+    
+    # `full_boundaries` now defines the edges of all `edhbins`. Shape: [B, Nr, Nc, edhbins+1]
+    full_boundaries = torch.cat([zeros, sorted_boundaries, endpoints], dim=-1)
+    
+    # Step 3.2: Calculate the width of each bin.
+    # Shape: [B, Nr, Nc, edhbins]
+    bin_widths = torch.diff(full_boundaries, dim=-1)
+    
+    # Step 3.3: Calculate the inverse bin width to find the narrowest bin.
+    # Add a small epsilon for numerical stability when width is near zero.
+    inverse_bin_widths = 1.0 / (bin_widths + 1e-9)
+    
+    # Step 3.4: Find the index of the narrowest bin for each pixel.
+    # Shape: [B, Nr, Nc]
+    narrowest_bin_idx = torch.argmax(inverse_bin_widths, dim=-1)
+    
+    # Step 3.5: Calculate the center of each bin.
+    # Shape: [B, Nr, Nc, edhbins]
+    bin_centers = (full_boundaries[..., :-1] + full_boundaries[..., 1:]) / 2.0
+    
+    # Step 3.6: Use the index of the narrowest bin to select its center as the depth estimate (in time-bin units).
+    # `gather` is the PyTorch equivalent of the advanced numpy indexing in the reference.
+    # We need to unsqueeze the index tensor to match the dimension of bin_centers for gathering.
+    # Shape of final depth_idx: [B, Nr, Nc]
+    depth_idx = torch.gather(bin_centers, -1, narrowest_bin_idx.unsqueeze(-1)).squeeze(-1)
+    
+    # Step 3.7: Convert the time-bin index to a physical depth in meters.
+    tof_ns = (depth_idx / self.N_tbins) * self.tmax  # Time-of-flight in nanoseconds
+    tof_s = tof_ns * 1e-9                           # Time-of-flight in seconds
+    final_depth_meters = (tof_s * C_LIGHT) / 2.0
+
+    return {"depth_image": final_depth_meters, "boundaries": boundaries}

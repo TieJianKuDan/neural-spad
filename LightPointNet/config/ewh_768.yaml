@@ -12,12 +12,12 @@ data:
   data_dir: data/SUNRGBD/Depth
 spcsim:
   enable: true
-  N_tbins: 1024
+  N_tbins: 768
   method: ewh
   tmax: 80
   FWHM: 0.317925
-  N_pulses: 5000
-  N_ewhbins: 1024
+  N_pulses: 20000
+  N_ewhbins: 768
   seed_val: 43
   alpha_sig: 0.1
   alpha_bkg: 0.9
